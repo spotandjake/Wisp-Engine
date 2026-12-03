@@ -16,11 +16,13 @@ export interface DefaultShaderAbiInput {
   modelMatrix: Mat4;
   /** The normal matrix in world space. */
   normalMatrix: Mat3;
+  /** Whether the model is highlighted. */
+  isHighlighted: number;
 }
 /** The interface for the engine shader ABI. */
 export default (
   { device, defs, layouts, pass }: StandardShaderAbiInput,
-  { modelMatrix, normalMatrix }: DefaultShaderAbiInput,
+  { modelMatrix, normalMatrix, isHighlighted }: DefaultShaderAbiInput,
 ) => {
   // Create our structured views
   const modelStructView = makeStructuredView(
@@ -50,6 +52,7 @@ export default (
   modelStructView.set({
     modelMatrix: modelMatrix,
     normalMatrix: normalMatrix,
+    isHighlighted: isHighlighted, // Default to not highlighted, this can be changed later if needed
   });
   device.queue.writeBuffer(modelStructBuffer, 0, getBuff(modelStructView));
 

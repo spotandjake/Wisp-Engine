@@ -16,7 +16,9 @@ struct Model {
   /** The model matrix in world space. */
   modelMatrix: mat4x4<f32>,
   /** The normal matrix in world space. */
-  normalMatrix: mat3x3<f32>
+  normalMatrix: mat3x3<f32>,
+  /** Whether the model is highlighted. */
+  isHighlighted: u32
 };
 
 // Setup our vertex shader
@@ -68,12 +70,22 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
   hold_unused_data_for_rendering_pass();
 
-  return apply_fragment_processing(
+  let shadedColor =  apply_fragment_processing(
     input.worldPosition,
     input.normal,
     input.uv,
     input.color
   );
+
+  // Give highlighted objects a slight tint
+  if (model.isHighlighted != 0u) {
+    return vec4<f32>(
+      mix(shadedColor.rgb, vec3<f32>(1.0, 0.65, 0.05), 0.35),
+      shadedColor.a
+    );
+  }
+
+  return shadedColor;
 }
 
 @fragment
