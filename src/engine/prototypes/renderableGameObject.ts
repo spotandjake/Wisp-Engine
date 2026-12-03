@@ -98,6 +98,8 @@ class RenderableGameObject extends GameObject {
   public material: Material;
   private renderPipelineCache?: PipelineCache = undefined;
   private pickingPipelineCache?: PipelineCache = undefined;
+  /** Weather or not this element should be highlighted */
+  public isHighlighted: boolean = false;
 
   constructor(position: Vec3, rotation: Vec3, scale: Vec3, material: Material) {
     super(position, rotation, scale);
@@ -117,6 +119,31 @@ class RenderableGameObject extends GameObject {
     throw new EmptyGeometryError("Method not implemented.");
   }
 
+  // Internal rendering helpers
+  protected drawVertices(attributes: BuffersAndAttributes, vertexCount: number, pass: GPURenderPassEncoder): void {
+    // Bind the vertex shader attributes
+    pass.setVertexBuffer(0, attributes.buffers[0]);
+    pass.setVertexBuffer(1, attributes.buffers[1]);
+    pass.setVertexBuffer(2, attributes.buffers[2]);
+    pass.setVertexBuffer(3, attributes.buffers[3]);
+
+    // Draw geometry.
+    if (
+      attributes.indexBuffer !== undefined &&
+      attributes.indexFormat !== undefined &&
+      attributes.numElements !== undefined
+    ) {
+      // If we have an index buffer, use it to draw the geometry.
+      pass.setIndexBuffer(attributes.indexBuffer, attributes.indexFormat);
+      pass.drawIndexed(attributes.numElements);
+    } else {
+      // Otherwise draw the geometry using the vertex count.
+      pass.draw(vertexCount);
+    }
+  }
+
+  // Passes
+
   /**
    * Renders the game object, using the default shader.
    *
@@ -134,6 +161,7 @@ class RenderableGameObject extends GameObject {
     lights,
     textureStore,
   }: PassRendererContext): void {
+    const modelMatrix = mult(worldMatrix, this.getModelMatrix());
     // Get the geometry
     const geometry = this.getGeometry();
     const vertexCount = geometry.positions.length / 3;
@@ -227,31 +255,14 @@ class RenderableGameObject extends GameObject {
       objectID: 0 // We don't care about the id's in the main rendering pass
     });
 
-    const modelMatrix = mult(worldMatrix, this.getModelMatrix());
     defaultShaderAbi(baseShaderAbiInput, {
       modelMatrix: modelMatrix,
       normalMatrix: normalMatrix(modelMatrix, true),
+      isHighlighted: this.isHighlighted ? 1 : 0, // Pass the highlight state to the shader
     });
 
-    // Bind the vertex shader attributes
-    pass.setVertexBuffer(0, attributes.buffers[0]);
-    pass.setVertexBuffer(1, attributes.buffers[1]);
-    pass.setVertexBuffer(2, attributes.buffers[2]);
-    pass.setVertexBuffer(3, attributes.buffers[3]);
-
-    // Draw geometry.
-    if (
-      attributes.indexBuffer !== undefined &&
-      attributes.indexFormat !== undefined &&
-      attributes.numElements !== undefined
-    ) {
-      // If we have an index buffer, use it to draw the geometry.
-      pass.setIndexBuffer(attributes.indexBuffer, attributes.indexFormat);
-      pass.drawIndexed(attributes.numElements);
-    } else {
-      // Otherwise draw the geometry using the vertex count.
-      pass.draw(vertexCount);
-    }
+    // Draw the vertices using the helper function
+    this.drawVertices(attributes, vertexCount, pass);
   }
 
   /**
@@ -270,8 +281,10 @@ class RenderableGameObject extends GameObject {
     cameraPosition,
     worldMatrix,
     sceneAmbient,
+    lights,
     textureStore,
   }: PassRendererContext, objectID: number): void {
+    const modelMatrix = mult(worldMatrix, this.getModelMatrix());
     // Get the geometry
     const geometry = this.getGeometry();
     const vertexCount = geometry.positions.length / 3;
@@ -355,7 +368,7 @@ class RenderableGameObject extends GameObject {
     };
     engineShaderAbi(baseShaderAbiInput, {
       textureStore,
-      lights: [], // NOTE: We avoid passing the lights here because we don't need them for picking, and it saves some performance.
+      lights,
       material: this.material,
       renderer: {
         sceneAmbient: sceneAmbient,
@@ -365,31 +378,14 @@ class RenderableGameObject extends GameObject {
       objectID
     });
 
-    const modelMatrix = mult(worldMatrix, this.getModelMatrix());
     defaultShaderAbi(baseShaderAbiInput, {
       modelMatrix: modelMatrix,
       normalMatrix: normalMatrix(modelMatrix, true),
+      isHighlighted: 0, // We don't care about highlighting in the picking pass
     });
 
-    // Bind the vertex shader attributes
-    pass.setVertexBuffer(0, attributes.buffers[0]);
-    pass.setVertexBuffer(1, attributes.buffers[1]);
-    pass.setVertexBuffer(2, attributes.buffers[2]);
-    pass.setVertexBuffer(3, attributes.buffers[3]);
-
-    // Draw geometry.
-    if (
-      attributes.indexBuffer !== undefined &&
-      attributes.indexFormat !== undefined &&
-      attributes.numElements !== undefined
-    ) {
-      // If we have an index buffer, use it to draw the geometry.
-      pass.setIndexBuffer(attributes.indexBuffer, attributes.indexFormat);
-      pass.drawIndexed(attributes.numElements);
-    } else {
-      // Otherwise draw the geometry using the vertex count.
-      pass.draw(vertexCount);
-    }
+    // Draw the vertices using the helper function
+    this.drawVertices(attributes, vertexCount, pass);
   }
 }
 

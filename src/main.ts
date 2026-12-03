@@ -2,7 +2,6 @@ import { vec3, vec4, radians, mult } from "mv-redux";
 import { WebGpuUnavailableError } from "./engine/internal/errors";
 import {
   // Item Movement Elements
-  itemToggles,
   itemPositions,
   itemRotations,
   itemScales,
@@ -18,6 +17,7 @@ import getGLTFLoader from "./engine/primitives/gltf";
 import PlayerController from "./behaviors/playerController";
 import SliderBehavior from "./behaviors/sliderBehavior";
 import SelectionBehavior from "./behaviors/selectionBehavior";
+import ToggleBehavior from "./behaviors/toggleBehavior";
 // Models
 import World from "./engine/primitives/world";
 import Camera from "./engine/primitives/camera";
@@ -166,55 +166,64 @@ const cubeMaterial = new Material(
   null,
 );
 
-const itemA = new Cube(
-  vec3(20, 2, -10),
-  vec3(0, 0, 0),
-  vec3(2, 2, 2),
-  cubeMaterial,
-);
-const itemASelection = new SelectionBehavior(
-  itemSliderBehavior(itemA),
-  itemToggles.cubeA,
-);
-itemA.addBehavior(itemASelection);
-world.addChild(itemA);
+const pickableBehaviorName = "Pickable" as const;
 
-const itemB = new Cube(
-  vec3(20, 2, 0),
-  vec3(0, 0, 0),
-  vec3(2, 2, 2),
-  cubeMaterial,
-);
-const itemBSelection = new SelectionBehavior(
-  itemSliderBehavior(itemB),
-  itemToggles.cubeB,
-);
-itemB.addBehavior(itemBSelection);
-world.addChild(itemB);
+const items = [
+  { position: vec3(20, 2, -10), rotation: vec3(0, 0, 0), scale: vec3(2, 2, 2) },
+  { position: vec3(20, 2, 0), rotation: vec3(0, 0, 0), scale: vec3(2, 2, 2) },
+  { position: vec3(20, 2, 10), rotation: vec3(0, 0, 0), scale: vec3(2, 2, 2) },
+];
 
-const itemC = new Cube(
-  vec3(0, 0, 5),
-  vec3(0, 0, 0),
-  vec3(1, 1, 1),
-  cubeMaterial,
-);
-const itemCSelection = new SelectionBehavior(
-  itemSliderBehavior(itemC),
-  itemToggles.cubeC,
-);
-itemC.addBehavior(itemCSelection);
-itemB.addChild(itemC);
+for (const item of items) {
+  // Create the item itself
+  const itemObject = new Cube(
+    item.position,
+    item.rotation,
+    item.scale,
+    cubeMaterial,
+  );
+
+  // Create the specific behavior for the item
+  const itemBehavior = new ToggleBehavior(itemSliderBehavior(itemObject), pickableBehaviorName, false);
+  itemObject.addBehavior(itemBehavior);
+
+  // Add the item to the world
+  world.addChild(itemObject);
+}
 
 // Set our basic renderer properties
 renderer.setScene(world);
 renderer.setCamera(playerCamera);
 
+const setPickable = (gameObject: GameObject | null, isEnabled: boolean) => {
+  if (gameObject === null) return;
+
+  // Set the toggle behavior
+  let isPickable = false;
+  for (const behavior of gameObject.behaviors) {
+    if (behavior instanceof ToggleBehavior && behavior.name === pickableBehaviorName) {
+      behavior.isEnabled = isEnabled;
+      isPickable = true;
+    }
+  }
+
+  if (isPickable && gameObject instanceof RenderableGameObject) gameObject.isHighlighted = isEnabled;
+
+  return isPickable;
+}
+
 // Setup our picking
+let previouslyPickedObject: GameObject | null = null;
 canvas.addEventListener("click", async (event: MouseEvent) => {
   try {
     const pickedObject = await renderer.pick(event.clientX, event.clientY);
-    console.log(pickedObject);
-    if (pickedObject === null) return;
+    // Set the new object
+    let isPickable = setPickable(pickedObject, true);
+    if (!isPickable) return; // If the object is not pickable, we don't want to set it as the previously picked object
+    // Clear the old object
+    setPickable(previouslyPickedObject, false);
+    // Set the new object
+    previouslyPickedObject = pickedObject;
   } catch (error: unknown) {
     console.error("Picking failed:", error);
   }

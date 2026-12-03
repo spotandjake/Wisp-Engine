@@ -499,6 +499,7 @@ class Renderer extends EventTarget {
     if (this.camera !== undefined && this.camera.autoResize) {
       this.camera.setAspectRatio(this.canvas.width / this.canvas.height);
     }
+    this.pickingCache = undefined; // Clear the picking cache when the camera changes
   }
   /** Sets the scene to render. */
   public setScene(scene: GameObject): void {

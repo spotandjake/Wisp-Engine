@@ -80,6 +80,7 @@ export default (
   { device, defs, layouts, pass }: StandardShaderAbiInput,
   { textureStore, lights, material, renderer, objectID }: EngineShaderAbiInput,
 ) => {
+  // TODO: Consider more caching in here
   // Get the material texture if it has one
   const materialTexture =
     material.Texture !== null ? textureStore.get(material.Texture) : null;
