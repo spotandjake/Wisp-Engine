@@ -34,6 +34,8 @@ type GpuMaterial = {
   shininess: number;
   /** Weather or not the material has a texture. */
   hasTexture: number;
+  /** Weather or not the material has a normal texture. */
+  hasNormalTexture: number;
 };
 
 type GpuLightData = {
@@ -74,18 +76,29 @@ export interface EngineShaderAbiInput {
   renderer: RendererData;
   /** The object ID to use for the engine shader. */
   objectID: number;
+  /** Weather or not the object has a tangent attribute. */
+  hasTangent: boolean;
 }
 /** The interface for the engine shader ABI. */
 export default (
   { device, defs, layouts, pass }: StandardShaderAbiInput,
-  { textureStore, lights, material, renderer, objectID }: EngineShaderAbiInput,
+  { textureStore, lights, material, renderer, objectID, hasTangent }: EngineShaderAbiInput,
 ) => {
   // TODO: Consider more caching in here
-  // Get the material texture if it has one
-  const materialTexture =
-    material.Texture !== null ? textureStore.get(material.Texture) : null;
-  if (materialTexture === undefined && material.Texture !== null) {
+  // Get the textures for the material (if they exist) from the texture store
+  const baseTexture =
+    material.Texture !== undefined
+      ? textureStore.get(material.Texture)
+      : undefined;
+  if (baseTexture === undefined && material.Texture !== undefined) {
     throw new Error("Material texture not found in texture store.");
+  }
+  const normalTexture =
+    material.NormalTexture !== undefined
+      ? textureStore.get(material.NormalTexture)
+      : undefined;
+  if (normalTexture === undefined && material.NormalTexture !== undefined) {
+    throw new Error("Material normal texture not found in texture store.");
   }
 
   // Create our structured views
@@ -119,22 +132,34 @@ export default (
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
 
-  // Create our texture and sampler for the material
-  const texture =
-    materialTexture !== null && materialTexture !== undefined
-      ? materialTexture
-      : device.createTexture({
-          size: {
-            width: 1,
-            height: 1,
-          },
-          format: "rgba8unorm",
-          usage:
-            GPUTextureUsage.TEXTURE_BINDING |
-            GPUTextureUsage.COPY_DST |
-            GPUTextureUsage.RENDER_ATTACHMENT,
-        });
-  const sampler = device.createSampler({
+  // Create a fallback 1 by 1 texture
+  const fallbackTexture = device.createTexture({
+    size: {
+      width: 1,
+      height: 1,
+    },
+    format: "rgba8unorm",
+    usage:
+      GPUTextureUsage.TEXTURE_BINDING |
+      GPUTextureUsage.COPY_DST |
+      GPUTextureUsage.RENDER_ATTACHMENT,
+  });
+
+  // Create our texture and sampler for the material base texture
+  const baseGpuTexture: GPUTexture =
+    baseTexture !== undefined ? baseTexture : fallbackTexture;
+  const baseGpuSampler = device.createSampler({
+    magFilter: "linear",
+    minFilter: "linear",
+    mipmapFilter: "linear",
+    addressModeU: "repeat",
+    addressModeV: "repeat",
+  });
+
+  // Create our texture and sampler for the material normal texture
+  const normalGpuTexture: GPUTexture =
+    normalTexture !== undefined ? normalTexture : fallbackTexture;
+  const normalGpuSampler = device.createSampler({
     magFilter: "linear",
     minFilter: "linear",
     mipmapFilter: "linear",
@@ -155,8 +180,10 @@ export default (
       // Pass our buffers
       ...bindings.map((b, i) => ({ binding: i, resource: { buffer: b } })),
       // Pass our sampler and texture
-      { binding: bindings.length, resource: texture.createView() },
-      { binding: bindings.length + 1, resource: sampler },
+      { binding: bindings.length, resource: baseGpuTexture.createView() },
+      { binding: bindings.length + 1, resource: baseGpuSampler },
+      { binding: bindings.length + 2, resource: normalGpuTexture.createView() },
+      { binding: bindings.length + 3, resource: normalGpuSampler },
     ],
   });
 
@@ -193,7 +220,8 @@ export default (
     diffuseColor: material.DiffuseColor,
     specularColor: material.SpecularColor,
     shininess: material.Shininess,
-    hasTexture: materialTexture !== null ? 1 : 0,
+    hasTexture: material.Texture !== undefined ? 1 : 0,
+    hasNormalTexture: material.NormalTexture !== undefined && hasTangent ? 1 : 0,
   });
   device.queue.writeBuffer(
     materialStructBuffer,

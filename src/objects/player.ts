@@ -56,7 +56,6 @@ class Player extends GameObject {
       vec4(1, 1, 1, 1),
       vec4(1, 1, 1, 1),
       32,
-      null,
     );
 
     // Colors

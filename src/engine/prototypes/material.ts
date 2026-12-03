@@ -12,19 +12,23 @@ export default class Material {
   /** The shininess of the material. */
   public Shininess: number;
   /** The texture of the material. */
-  public Texture: TextureReference | null;
+  public Texture: TextureReference | undefined;
+  /** The normal texture of the material. */
+  public NormalTexture: TextureReference | undefined;
 
   constructor(
     ambientColor: Vec4,
     diffuseColor: Vec4,
     specularColor: Vec4,
     shininess: number,
-    texture: TextureReference | null,
+    texture: TextureReference | undefined = undefined,
+    normalTexture: TextureReference | undefined = undefined,
   ) {
     this.AmbientColor = ambientColor;
     this.DiffuseColor = diffuseColor;
     this.SpecularColor = specularColor;
     this.Texture = texture;
     this.Shininess = shininess;
+    this.NormalTexture = normalTexture;
   }
 }

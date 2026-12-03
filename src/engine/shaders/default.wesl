@@ -28,10 +28,12 @@ struct VertexInput {
   @location(0) position: vec3<f32>,
   /** The normal of the vertex in object space. */
   @location(1) normal: vec3<f32>,
+  /** The tangent of the vertex in object space. */
+  @location(2) tangent: vec4<f32>,
   /** An optional vertex color */
-  @location(2) color: vec4<f32>,
+  @location(3) color: vec4<f32>,
   /** An optional vertex uv */
-  @location(3) uv: vec2<f32>,
+  @location(4) uv: vec2<f32>,
 };
 /** The output of the vertex shader. */
 struct VertexOutput {
@@ -41,10 +43,12 @@ struct VertexOutput {
   @location(0) worldPosition: vec3<f32>,
   /** The normalized normal of the vertex (for lighting). */
   @location(1) normal: vec3<f32>,
+  /** The tangent of the vertex (for lighting). */
+  @location(2) tangent: vec4<f32>,
   /** The color of the vertex. */
-  @location(2) color: vec4<f32>,
+  @location(3) color: vec4<f32>,
   /** The uv coordinates of the vertex. */
-  @location(3) uv: vec2<f32>,
+  @location(4) uv: vec2<f32>,
 };
 
 /** The vertex shader, takes a VertexInput and returns a VertexOutput. */
@@ -54,11 +58,18 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
   let worldPosition = model.modelMatrix * vec4<f32>(input.position, 1.0);
   let clipPosition = renderer.viewProjection * worldPosition;
   let normal = normalize(model.normalMatrix * input.normal);
+  // Process the tangent
+  let worldTangent =
+  model.modelMatrix * vec4<f32>(input.tangent.xyz, 0.0);
   // Pack our output 
   var output: VertexOutput;
   output.position = clipPosition;
   output.worldPosition = worldPosition.xyz;
   output.normal = normal;
+  output.tangent = vec4<f32>(
+    normalize(worldTangent.xyz),
+    input.tangent.w
+  );
   output.color = input.color;
   output.uv = input.uv;
 
@@ -73,6 +84,7 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
   let shadedColor =  apply_fragment_processing(
     input.worldPosition,
     input.normal,
+    input.tangent,
     input.uv,
     input.color
   );
