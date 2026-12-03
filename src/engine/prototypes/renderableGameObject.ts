@@ -23,6 +23,17 @@ import defaultShaderAbi from "../shaders/default";
 
 import Shader from "../shaders/default.wesl?static";
 
+const createDefaultTangents = (vertexCount: number): Float32Array => {
+  const tangents = new Float32Array(vertexCount * 4);
+
+  for (let vertex = 0; vertex < vertexCount; vertex++) {
+    tangents[vertex * 4] = 1;
+    tangents[vertex * 4 + 3] = 1;
+  }
+
+  return tangents;
+};
+
 type ShaderCache = {
   shaderModule: GPUShaderModule;
   defs: ShaderDataDefinitions;
@@ -60,6 +71,10 @@ const getShaderModuleAndDefs = (
     let attributeBuffers: Arrays = {
       positions: geometry.positions,
       normals: geometry.normals,
+      tangents: {
+        data: geometry.tangents ?? createDefaultTangents(vertexCount),
+        numComponents: 4,
+      },
       colors:
         geometry.colors !== undefined
           ? geometry.colors
@@ -126,6 +141,7 @@ class RenderableGameObject extends GameObject {
     pass.setVertexBuffer(1, attributes.buffers[1]);
     pass.setVertexBuffer(2, attributes.buffers[2]);
     pass.setVertexBuffer(3, attributes.buffers[3]);
+    pass.setVertexBuffer(4, attributes.buffers[4]);
 
     // Draw geometry.
     if (
@@ -252,7 +268,8 @@ class RenderableGameObject extends GameObject {
         cameraPosition: cameraPosition,
         viewProjection: viewProjectionMatrix,
       },
-      objectID: 0 // We don't care about the id's in the main rendering pass
+      objectID: 0, // We don't care about the id's in the main rendering pass
+      hasTangent: geometry.tangents !== undefined,
     });
 
     defaultShaderAbi(baseShaderAbiInput, {
@@ -375,7 +392,8 @@ class RenderableGameObject extends GameObject {
         cameraPosition: cameraPosition,
         viewProjection: viewProjectionMatrix,
       },
-      objectID
+      objectID,
+      hasTangent: geometry.tangents !== undefined,
     });
 
     defaultShaderAbi(baseShaderAbiInput, {

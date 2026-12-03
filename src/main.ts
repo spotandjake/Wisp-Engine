@@ -67,18 +67,19 @@ const ground = new Plane(
     vec4(1.0, 1.0, 1.0, 1.0),
     vec4(0.1, 0.1, 0.1, 1),
     16,
-    null,
   ),
 );
 world.addChild(ground);
-// const house = new House(vec3(0, 1, 0), vec3(0, 0, 0), vec3(0.03, 0.03, 0.03));
-// world.addChild(house);
-// const bed = new Bed(
-//   vec3(6, 1.5, 20),
-//   vec3(-Math.PI / 2, (Math.PI / 2) * 2, 0),
-//   vec3(4),
-// );
-// world.addChild(bed);
+
+// Setup our house and bed
+const house = new House(vec3(0, 1, 0), vec3(0, 0, 0), vec3(0.03, 0.03, 0.03));
+world.addChild(house);
+const bed = new Bed(
+  vec3(6, 1.5, 20),
+  vec3(-Math.PI / 2, (Math.PI / 2) * 2, 0),
+  vec3(4),
+);
+world.addChild(bed);
 
 const sun = new Light(
   vec3(0, 10, 0),
@@ -119,7 +120,6 @@ for (const config of lightConfigs) {
       config.color,
       config.color,
       32,
-      null,
     );
   }
   light.addChild(lightBulb);
@@ -163,7 +163,6 @@ const cubeMaterial = new Material(
   vec4(1, 1, 1, 1),
   vec4(1, 1, 1, 1),
   32,
-  null,
 );
 
 const pickableBehaviorName = "Pickable" as const;

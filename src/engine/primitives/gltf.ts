@@ -23,25 +23,40 @@ const convertGltfMaterialToEngineMaterial = async (
     vec4(1, 1, 1, 1),
     vec4(1, 1, 1, 1),
     16,
-    null,
   );
   if (gltfMaterial === null) return fallbackMaterial;
   // NOTE: We fall back to white if the material is null, since we don't have a material to use
   const color = baseColor || gltfMaterial.getBaseColorFactor();
-  // Load the texture
+  // Load the base texture
   const baseTexture = gltfMaterial.getBaseColorTexture();
-  if (baseTexture == null) return fallbackMaterial;
-  const pixelData = baseTexture.getImage();
-  if (pixelData === null) return fallbackMaterial;
-  const blob = new Blob([pixelData], { type: baseTexture.getMimeType() });
-  const bitmap = await createImageBitmap(blob);
-  const textureReference = await renderer.loadImageBitmap(bitmap);
+  let textureReference: Symbol | undefined = undefined;
+  if (baseTexture !== null) {
+    const pixelData = baseTexture.getImage();
+    if (pixelData !== null) {
+      const blob = new Blob([pixelData], { type: baseTexture.getMimeType() });
+      const bitmap = await createImageBitmap(blob);
+      textureReference = await renderer.loadImageBitmap(bitmap);
+    }
+  }
+  // Load the normal texture
+  const normalTexture = gltfMaterial.getNormalTexture();
+  let normalTextureReference: Symbol | undefined = undefined;
+  if (normalTexture !== null) {
+    const pixelData = normalTexture.getImage();
+    if (pixelData !== null) {
+      const blob = new Blob([pixelData], { type: normalTexture.getMimeType() });
+      const bitmap = await createImageBitmap(blob);
+      normalTextureReference = await renderer.loadImageBitmap(bitmap);
+    }
+  }
+
   return new Material(
     vec4(...color),
     vec4(...color),
     vec4(1, 1, 1, 1),
     32,
     textureReference,
+    normalTextureReference,
   );
 };
 
@@ -52,6 +67,7 @@ const convertGltfGeometryToEngineGeometry = (
   // Extract the geometry attributes
   const position = gltfPrimitive.getAttribute("POSITION");
   const normal = gltfPrimitive.getAttribute("NORMAL");
+  const tangent = gltfPrimitive.getAttribute("TANGENT");
   const index = gltfPrimitive.getIndices();
   const uv = gltfPrimitive.getAttribute("TEXCOORD_0");
   const color = gltfPrimitive.getAttribute("COLOR_0");
@@ -61,10 +77,10 @@ const convertGltfGeometryToEngineGeometry = (
     throw new Error("Only triangle primitives are supported");
   if (!position) throw new Error("Primitive is missing POSITION");
   if (!normal) throw new Error("Primitive is missing NORMAL");
-
   // Extract the underlying array buffers
   const positions = position.getArray();
   const normals = normal.getArray();
+  const tangents = tangent?.getArray() ?? undefined;
   const indexData = index?.getArray();
   const uvs = uv?.getArray();
   const colorData = color?.getArray();
@@ -74,6 +90,8 @@ const convertGltfGeometryToEngineGeometry = (
     throw new Error("POSITION must use FLOAT components");
   if (!(normals instanceof Float32Array))
     throw new Error("NORMAL must use FLOAT components");
+  if (tangents !== undefined && !(tangents instanceof Float32Array))
+    throw new Error("TANGENT must use FLOAT components");
   if (uvs && !(uvs instanceof Float32Array))
     throw new Error("TEXCOORD_0 must use FLOAT components");
   if (colorData && !(colorData instanceof Float32Array))
@@ -110,6 +128,7 @@ const convertGltfGeometryToEngineGeometry = (
   return {
     positions: new Float32Array(positions),
     normals: new Float32Array(normals),
+    tangents: tangents === undefined ? undefined : new Float32Array(tangents),
     uvs: uvs ? new Float32Array(uvs) : undefined,
     colors,
     indices,
