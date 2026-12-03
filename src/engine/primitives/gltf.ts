@@ -1,5 +1,5 @@
 // This module implements a GLTF based renderable object
-import type { Vec3 } from "mv-redux";
+import type { Vec3, Vec4 } from "mv-redux";
 import type { Geometry } from "../geometry";
 import {
   WebIO,
@@ -16,9 +16,10 @@ import RenderableGameObject from "../prototypes/renderableGameObject";
 const convertGltfMaterialToEngineMaterial = async (
   renderer: Renderer,
   gltfMaterial: GltfMaterial | null,
+  baseColor?: Vec4,
 ): Promise<Material> => {
   const fallbackMaterial = new Material(
-    vec4(1, 1, 1, 1),
+    baseColor || vec4(1, 1, 1, 1),
     vec4(1, 1, 1, 1),
     vec4(1, 1, 1, 1),
     16,
@@ -26,7 +27,7 @@ const convertGltfMaterialToEngineMaterial = async (
   );
   if (gltfMaterial === null) return fallbackMaterial;
   // NOTE: We fall back to white if the material is null, since we don't have a material to use
-  const color = gltfMaterial.getBaseColorFactor();
+  const color = baseColor || gltfMaterial.getBaseColorFactor();
   // Load the texture
   const baseTexture = gltfMaterial.getBaseColorTexture();
   if (baseTexture == null) return fallbackMaterial;
@@ -119,7 +120,7 @@ export default (renderer: Renderer) => {
   // Create our GLTF loader
   const io = new WebIO({ credentials: "include" });
 
-  return async (gltfPath: string) => {
+  return async (gltfPath: string, baseColor?: Vec4) => {
     // Load the gltf
     const document = await io.read(gltfPath);
 
@@ -137,6 +138,7 @@ export default (renderer: Renderer) => {
         const material = await convertGltfMaterialToEngineMaterial(
           renderer,
           rawMaterial,
+          baseColor,
         );
         // Extract the geometry from the primitive
         const geometry = convertGltfGeometryToEngineGeometry(primitive);
@@ -169,7 +171,7 @@ export default (renderer: Renderer) => {
       constructor(position: Vec3, rotation: Vec3, scale: Vec3) {
         super(position, rotation, scale);
         // Add the children parts to the Gltf model
-        for (const part of parts) this.addChild(part);
+        for (const part of parts) this.addChild(part.clone());
       }
     };
   };

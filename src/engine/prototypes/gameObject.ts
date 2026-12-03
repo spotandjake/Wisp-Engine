@@ -57,6 +57,19 @@ class GameObject {
     );
   }
 
+  /** Clones a model */
+  public clone(): this {
+    // This is a funny way to clone a class in TypeScript, but it is more generic then just returning a new instance of the base class.
+    const clone = Object.create(this.constructor.prototype);
+    // Copy all properties from the original object to the clone
+    Object.assign(clone, this);
+    // Clone children
+    clone.children = this.children.map((child) => child.clone());
+    // Clone behaviors
+    clone.behaviors = this.behaviors.map((behavior) => behavior);
+    return clone;
+  }
+
   /** Updates the game object. (Runs behaviors) */
   public update(deltaTime: number): void {
     // Apply all behaviors to this game object

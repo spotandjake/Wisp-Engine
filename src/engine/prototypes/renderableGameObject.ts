@@ -75,7 +75,7 @@ const getShaderModuleAndDefs = (
 
 /** A game object that can be rendered. */
 class RenderableGameObject extends GameObject {
-  private material: Material;
+  public material: Material;
 
   constructor(position: Vec3, rotation: Vec3, scale: Vec3, material: Material) {
     super(position, rotation, scale);
