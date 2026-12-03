@@ -135,7 +135,11 @@ class RenderableGameObject extends GameObject {
   }
 
   // Internal rendering helpers
-  protected drawVertices(attributes: BuffersAndAttributes, vertexCount: number, pass: GPURenderPassEncoder): void {
+  protected drawVertices(
+    attributes: BuffersAndAttributes,
+    vertexCount: number,
+    pass: GPURenderPassEncoder,
+  ): void {
     // Bind the vertex shader attributes
     pass.setVertexBuffer(0, attributes.buffers[0]);
     pass.setVertexBuffer(1, attributes.buffers[1]);
@@ -291,16 +295,19 @@ class RenderableGameObject extends GameObject {
    * @param passRenderContext - The context for the current render pass
    * @param objectID - The unique ID of the object to render for picking (0 is reserved for "no object")
    */
-  public pickingPass({
-    webgpu,
-    pass,
-    viewProjectionMatrix,
-    cameraPosition,
-    worldMatrix,
-    sceneAmbient,
-    lights,
-    textureStore,
-  }: PassRendererContext, objectID: number): void {
+  public pickingPass(
+    {
+      webgpu,
+      pass,
+      viewProjectionMatrix,
+      cameraPosition,
+      worldMatrix,
+      sceneAmbient,
+      lights,
+      textureStore,
+    }: PassRendererContext,
+    objectID: number,
+  ): void {
     const modelMatrix = mult(worldMatrix, this.getModelMatrix());
     // Get the geometry
     const geometry = this.getGeometry();

@@ -38,22 +38,24 @@ export default class SliderBehavior extends Behavior {
   private position: VectorUpdate = { x: null, y: null, z: null };
   private rotation: VectorUpdate = { x: null, y: null, z: null };
   private scale: VectorUpdate = { x: null, y: null, z: null };
+  private targetGameObject: GameObject;
 
   /**
    * Creates a new SliderBehavior instance.
    *
-   * @param gameObject The game object this behavior is going to be attached to.
+   * @param gameObject The game object to be controlled by the input elements.
    * @param positionInputElements The position input elements for the game object.
    * @param rotationInputElements The rotation input elements for the game object.
    * @param scaleInputElements The scale input elements for the game object.
    */
   constructor(
-    _: GameObject,
+    gameObject: GameObject,
     positionInputElements?: Vector3InputElements,
     rotationInputElements?: Vector3InputElements,
     scaleInputElements?: Vector3InputElements,
   ) {
     super();
+    this.targetGameObject = gameObject;
     this.spanPairs = [];
     this.positionInputElements = positionInputElements;
     this.rotationInputElements = rotationInputElements;
@@ -110,47 +112,59 @@ export default class SliderBehavior extends Behavior {
   }
 
   /** Applies the controller's input to the game object. */
-  public apply(gameObject: GameObject, deltaTime: number): void {
+  public apply(_: GameObject, deltaTime: number): void {
     // Apply the updates if they exist
-    if (this.position.x !== null) gameObject.position.x = this.position.x;
-    if (this.position.y !== null) gameObject.position.y = this.position.y;
-    if (this.position.z !== null) gameObject.position.z = this.position.z;
+    if (this.position.x !== null)
+      this.targetGameObject.position.x = this.position.x;
+    if (this.position.y !== null)
+      this.targetGameObject.position.y = this.position.y;
+    if (this.position.z !== null)
+      this.targetGameObject.position.z = this.position.z;
 
-    if (this.rotation.x !== null) gameObject.rotation.x = this.rotation.x;
-    if (this.rotation.y !== null) gameObject.rotation.y = this.rotation.y;
-    if (this.rotation.z !== null) gameObject.rotation.z = this.rotation.z;
+    if (this.rotation.x !== null)
+      this.targetGameObject.rotation.x = this.rotation.x;
+    if (this.rotation.y !== null)
+      this.targetGameObject.rotation.y = this.rotation.y;
+    if (this.rotation.z !== null)
+      this.targetGameObject.rotation.z = this.rotation.z;
 
-    if (this.scale.x !== null) gameObject.scale.x = this.scale.x;
-    if (this.scale.y !== null) gameObject.scale.y = this.scale.y;
-    if (this.scale.z !== null) gameObject.scale.z = this.scale.z;
+    if (this.scale.x !== null) this.targetGameObject.scale.x = this.scale.x;
+    if (this.scale.y !== null) this.targetGameObject.scale.y = this.scale.y;
+    if (this.scale.z !== null) this.targetGameObject.scale.z = this.scale.z;
 
     // Register our input updates
     const positionElements = this.positionInputElements;
     if (positionElements !== undefined) {
       if (positionElements.x !== undefined)
-        positionElements.x.value = gameObject.position.x.toString();
+        positionElements.x.value = this.targetGameObject.position.x.toString();
       if (positionElements.y !== undefined)
-        positionElements.y.value = gameObject.position.y.toString();
+        positionElements.y.value = this.targetGameObject.position.y.toString();
       if (positionElements.z !== undefined)
-        positionElements.z.value = gameObject.position.z.toString();
+        positionElements.z.value = this.targetGameObject.position.z.toString();
     }
     const rotationElements = this.rotationInputElements;
     if (rotationElements !== undefined) {
       if (rotationElements.x !== undefined)
-        rotationElements.x.value = degrees(gameObject.rotation.x).toString();
+        rotationElements.x.value = degrees(
+          this.targetGameObject.rotation.x,
+        ).toString();
       if (rotationElements.y !== undefined)
-        rotationElements.y.value = degrees(gameObject.rotation.y).toString();
+        rotationElements.y.value = degrees(
+          this.targetGameObject.rotation.y,
+        ).toString();
       if (rotationElements.z !== undefined)
-        rotationElements.z.value = degrees(gameObject.rotation.z).toString();
+        rotationElements.z.value = degrees(
+          this.targetGameObject.rotation.z,
+        ).toString();
     }
     const scaleElements = this.scaleInputElements;
     if (scaleElements !== undefined) {
       if (scaleElements.x !== undefined)
-        scaleElements.x.value = gameObject.scale.x.toString();
+        scaleElements.x.value = this.targetGameObject.scale.x.toString();
       if (scaleElements.y !== undefined)
-        scaleElements.y.value = gameObject.scale.y.toString();
+        scaleElements.y.value = this.targetGameObject.scale.y.toString();
       if (scaleElements.z !== undefined)
-        scaleElements.z.value = gameObject.scale.z.toString();
+        scaleElements.z.value = this.targetGameObject.scale.z.toString();
     }
     // Update the spans and value
     for (const [input, span] of this.spanPairs) {

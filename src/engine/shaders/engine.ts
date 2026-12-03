@@ -82,7 +82,14 @@ export interface EngineShaderAbiInput {
 /** The interface for the engine shader ABI. */
 export default (
   { device, defs, layouts, pass }: StandardShaderAbiInput,
-  { textureStore, lights, material, renderer, objectID, hasTangent }: EngineShaderAbiInput,
+  {
+    textureStore,
+    lights,
+    material,
+    renderer,
+    objectID,
+    hasTangent,
+  }: EngineShaderAbiInput,
 ) => {
   // TODO: Consider more caching in here
   // Get the textures for the material (if they exist) from the texture store
@@ -221,7 +228,8 @@ export default (
     specularColor: material.SpecularColor,
     shininess: material.Shininess,
     hasTexture: material.Texture !== undefined ? 1 : 0,
-    hasNormalTexture: material.NormalTexture !== undefined && hasTangent ? 1 : 0,
+    hasNormalTexture:
+      material.NormalTexture !== undefined && hasTangent ? 1 : 0,
   });
   device.queue.writeBuffer(
     materialStructBuffer,

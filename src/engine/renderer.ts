@@ -238,7 +238,10 @@ class Renderer extends EventTarget {
   }
 
   /** Internal Rendering Helper to convert the scene into a render queue. */
-  private collectRenderQueue(scene: GameObject, camera: Camera): RenderingDataCache {
+  private collectRenderQueue(
+    scene: GameObject,
+    camera: Camera,
+  ): RenderingDataCache {
     // Traverse the scene collecting the items
     // NOTE: We use an iterative work queue approach here to collect scene objects before rendering.
     // This allows us todo a lot, such as numbering objects, and finding the camera position in world space.
@@ -476,7 +479,7 @@ class Renderer extends EventTarget {
     try {
       // Render the picking pass
       this.pickingPass(this.context.context, readBuffer, snapshot, x, y);
-      
+
       // Map the read buffer and read the object ID from it
       await readBuffer.mapAsync(GPUMapMode.READ);
       const id = new Uint32Array(readBuffer.getMappedRange())[0];

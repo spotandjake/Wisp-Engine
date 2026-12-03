@@ -5,6 +5,7 @@ import {
   itemPositions,
   itemRotations,
   itemScales,
+  toggleItemSliders,
 } from "./menu";
 // Engine
 import Renderer, { RendererUpdateEvent } from "./engine/renderer";
@@ -16,7 +17,6 @@ import getGLTFLoader from "./engine/primitives/gltf";
 // Behaviors
 import PlayerController from "./behaviors/playerController";
 import SliderBehavior from "./behaviors/sliderBehavior";
-import SelectionBehavior from "./behaviors/selectionBehavior";
 import ToggleBehavior from "./behaviors/toggleBehavior";
 // Models
 import World from "./engine/primitives/world";
@@ -45,6 +45,21 @@ try {
   throw error;
 }
 
+// Re-usable behavior setup
+const pickableBehaviorName = "Pickable" as const;
+const itemSliderBehavior = (gameObject: GameObject) =>
+  new SliderBehavior(gameObject, itemPositions, itemRotations, itemScales);
+const newPickableBehavior = (gameObject: GameObject) =>
+  new ToggleBehavior(
+    itemSliderBehavior(gameObject),
+    pickableBehaviorName,
+    false,
+  );
+
+// Get soundeffects
+// https://pixabay.com/sound-effects/technology-low-ui-error-buzz-608634/
+const invalid_pickable = new Audio("./sounds/error.mp3");
+
 // Initiate our GLTF loader
 const loadGLTF = getGLTFLoader(renderer);
 const House = await loadGLTF("./models/house/scene.gltf");
@@ -57,6 +72,32 @@ const controller = new Controller(window);
 // Setup our scene
 const world = new World();
 
+// Setup our player
+const flashLight = new Light(
+  vec3(0, 0, 0),
+  vec3(0, 0, 0),
+  LightType.Point,
+  0.015,
+  100.0,
+  vec4(1, 1, 1, 1),
+);
+const playerCamera = new Camera(
+  vec3(0, 0, 0),
+  vec3(0, 0, 0),
+  canvas.width / canvas.height,
+);
+const player = new Player(
+  vec3(30, 2.5, -30),
+  vec3(0, Math.PI / 2, 0),
+  vec3(1, 1, 1),
+  playerCamera,
+);
+player.addChild(flashLight);
+const playerController = new PlayerController(controller, player, 10, 2);
+player.addBehavior(playerController);
+world.addChild(player);
+
+// Setup the ground
 const ground = new Plane(
   vec3(-500, 0, -500),
   vec3(0, 0, 0),
@@ -93,9 +134,9 @@ world.addChild(sun);
 
 // Setup 3 distinct colored lights
 const lightConfigs = [
-  { color: vec4(1, 0, 0, 1), position: vec3(-5, 5, -5) },
-  { color: vec4(0, 1, 0, 1), position: vec3(5, 5, -5) },
-  { color: vec4(0, 0, 1, 1), position: vec3(0, 5, 5) },
+  { color: vec4(1, 0, 0, 1), position: vec3(-20, 7, 0) },
+  { color: vec4(0, 1, 0, 1), position: vec3(-7, 7, 20) },
+  { color: vec4(0, 0, 1, 1), position: vec3(6, 7, 13) },
 ];
 for (const config of lightConfigs) {
   // Create our light
@@ -110,7 +151,7 @@ for (const config of lightConfigs) {
   );
   // Create a light bulb to visualize the light
   const lightBulb = new LightBulb(
-    config.position,
+    vec3(0, 0, 0),
     vec3(radians(-90), 0, 0),
     vec3(10, 10, 10),
   );
@@ -124,48 +165,20 @@ for (const config of lightConfigs) {
   }
   light.addChild(lightBulb);
 
+  // Make the light bulb pickable
+  lightBulb.children[0].addBehavior(newPickableBehavior(light));
+
   // Add the light to the world
   world.addChild(light);
 }
 
-// NOTE: The numbers here were picked by hand to give a nice view of the scene.
-
-const flashLight = new Light(
-  vec3(0, 0, 0),
-  vec3(0, 0, 0),
-  LightType.Point,
-  0.015,
-  100.0,
-  vec4(1, 1, 1, 1),
-);
-const playerCamera = new Camera(
-  vec3(0, 0, 0),
-  vec3(0, 0, 0),
-  canvas.width / canvas.height,
-);
-const player = new Player(
-  vec3(30, 2.5, -30),
-  vec3(0, Math.PI / 2, 0),
-  vec3(1, 1, 1),
-  playerCamera,
-);
-player.addChild(flashLight);
-const playerController = new PlayerController(controller, player, 10, 2);
-player.addBehavior(playerController);
-world.addChild(player);
-
 // Create our moveable items
-const itemSliderBehavior = (gameObject: GameObject) =>
-  new SliderBehavior(gameObject, itemPositions, itemRotations, itemScales);
-
 const cubeMaterial = new Material(
   vec4(1, 1, 1, 1),
   vec4(1, 1, 1, 1),
   vec4(1, 1, 1, 1),
   32,
 );
-
-const pickableBehaviorName = "Pickable" as const;
 
 const items = [
   { position: vec3(20, 2, -10), rotation: vec3(0, 0, 0), scale: vec3(2, 2, 2) },
@@ -183,8 +196,7 @@ for (const item of items) {
   );
 
   // Create the specific behavior for the item
-  const itemBehavior = new ToggleBehavior(itemSliderBehavior(itemObject), pickableBehaviorName, false);
-  itemObject.addBehavior(itemBehavior);
+  itemObject.addBehavior(newPickableBehavior(itemObject));
 
   // Add the item to the world
   world.addChild(itemObject);
@@ -194,24 +206,32 @@ for (const item of items) {
 renderer.setScene(world);
 renderer.setCamera(playerCamera);
 
-const setPickable = (gameObject: GameObject | null, isEnabled: boolean) => {
-  if (gameObject === null) return;
+// Handle picking of objects
+const setPickable = (
+  gameObject: GameObject | null,
+  isEnabled: boolean,
+): boolean => {
+  if (gameObject === null) return false;
 
   // Set the toggle behavior
   let isPickable = false;
   for (const behavior of gameObject.behaviors) {
-    if (behavior instanceof ToggleBehavior && behavior.name === pickableBehaviorName) {
+    if (
+      behavior instanceof ToggleBehavior &&
+      behavior.name === pickableBehaviorName
+    ) {
       behavior.isEnabled = isEnabled;
       isPickable = true;
     }
   }
 
-  if (isPickable && gameObject instanceof RenderableGameObject) gameObject.isHighlighted = isEnabled;
+  if (isPickable && gameObject instanceof RenderableGameObject)
+    gameObject.isHighlighted = isEnabled;
 
   return isPickable;
-}
-
+};
 // Setup our picking
+toggleItemSliders(false);
 let previouslyPickedObject: GameObject | null = null;
 canvas.addEventListener("click", async (event: MouseEvent) => {
   try {
@@ -221,7 +241,15 @@ canvas.addEventListener("click", async (event: MouseEvent) => {
     previouslyPickedObject = null;
     // Set the new object
     let isPickable = setPickable(pickedObject, true);
-    if (!isPickable) return; // If the object is not pickable, we don't want to set it as the previously picked object
+    toggleItemSliders(isPickable);
+    if (!isPickable) {
+      // Play the error sound if the object is not pickable
+      if (pickedObject != null) {
+        invalid_pickable.currentTime = 0;
+        invalid_pickable.play();
+      }
+      return; // If the object is not pickable, we don't want to set it as the previously picked object
+    }
     previouslyPickedObject = pickedObject;
   } catch (error: unknown) {
     console.error("Picking failed:", error);

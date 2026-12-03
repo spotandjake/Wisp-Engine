@@ -1,12 +1,6 @@
 // This module collects our UI elements from the dom
 
-// Item Movement
-export const itemToggles = {
-  cubeA: document.getElementById("itemA") as HTMLInputElement,
-  cubeB: document.getElementById("itemB") as HTMLInputElement,
-  cubeC: document.getElementById("itemC") as HTMLInputElement,
-};
-
+// Item Movement Elements
 export const itemPositions = {
   x: document.getElementById("ix") as HTMLInputElement,
   y: document.getElementById("iy") as HTMLInputElement,
@@ -23,4 +17,12 @@ export const itemScales = {
   x: document.getElementById("iScalex") as HTMLInputElement,
   y: document.getElementById("iScaley") as HTMLInputElement,
   z: document.getElementById("iScalez") as HTMLInputElement,
+};
+
+export const itemContainer = document.getElementById(
+  "item-controls",
+) as HTMLDivElement;
+
+export const toggleItemSliders = (state: boolean) => {
+  itemContainer.classList.toggle("hidden", !state);
 };
