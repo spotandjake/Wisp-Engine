@@ -57,6 +57,18 @@ export class RendererUpdateEvent extends Event {
 
 export type TextureReference = Symbol;
 
+/** Rendering data cache. */
+type RenderingDataCache = {
+  /** The camera position in world space */
+  cameraPosition: Vec3 | undefined;
+  /** The camera world matrix. */
+  cameraWorldMatrix: Mat4 | undefined;
+  /** The light buffer, and world positions and rotations. */
+  lightBuffer: [Light, Vec3, Vec3][];
+  /** The object buffer. */
+  objectBuffer: { obj: RenderableGameObject; worldMatrix: Mat4 }[];
+}
+
 /**
  * The main WebGPU renderer class.
  *
@@ -81,6 +93,8 @@ class Renderer extends EventTarget {
   private textureStore: Map<TextureReference, GPUTexture> = new Map();
   /** The resize observer for the canvas. */
   private resizeObserver: ResizeObserver | null = null;
+  /** A cache of rendering data for picking. */
+  private pickingCache: RenderingDataCache | undefined = undefined;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -202,8 +216,86 @@ class Renderer extends EventTarget {
     window.requestAnimationFrame(this.update.bind(this));
   }
 
+  /** Internal Rendering Helper to convert the scene into a render queue. */
+  private collectRenderQueue(scene: GameObject): RenderingDataCache {
+    // Traverse the scene collecting the items
+    // NOTE: We use an iterative work queue approach here to collect scene objects before rendering.
+    // This allows us todo a lot, such as numbering objects, and finding the camera position in world space.
+    let cameraPosition: Vec3 | undefined;
+    let cameraWorldMatrix: Mat4 | undefined;
+    const lightBuffer: [Light, Vec3, Vec3][] = [];
+    const objectBuffer: { obj: RenderableGameObject; worldMatrix: Mat4 }[] = [];
+
+    const workQueue = [{ obj: scene, worldMatrix: mat4(), shouldRender: true }];
+    while (workQueue.length > 0) {
+      // Pull the item off the work queue and compute its world matrix
+      const {
+        obj,
+        worldMatrix,
+        shouldRender: parentShouldRender,
+      } = workQueue.pop()!;
+      const modelMatrix = obj.getModelMatrix();
+      const childWorldMatrix = mult(worldMatrix, modelMatrix);
+
+      // If the object is a camera, we extract the camera position for later use.
+      if (obj instanceof Camera && obj === this.camera) {
+        // NOTE: We need the position in world space, so we extract it from the world matrix.
+        cameraPosition = vec3(
+          childWorldMatrix[3][0],
+          childWorldMatrix[3][1],
+          childWorldMatrix[3][2],
+        );
+        cameraWorldMatrix = childWorldMatrix;
+      }
+      // If the object is a light, store the light data for later use
+      if (obj instanceof Light) {
+        const direction = vec3(
+          -childWorldMatrix[2][0],
+          -childWorldMatrix[2][1],
+          -childWorldMatrix[2][2],
+        );
+        lightBuffer.push([
+          obj,
+          // Extract the position and direction from the world matrix
+          vec3(
+            childWorldMatrix[3][0],
+            childWorldMatrix[3][1],
+            childWorldMatrix[3][2],
+          ),
+          direction,
+        ]);
+      }
+      const shouldRender = parentShouldRender && obj.shouldRender(this);
+      // If the object is render add it to the render queue
+      if (obj instanceof RenderableGameObject && shouldRender)
+        objectBuffer.push({ obj, worldMatrix });
+
+      // Add the object's children to the work queue
+      for (const child of obj.children) {
+        workQueue.push({
+          obj: child,
+          worldMatrix: childWorldMatrix,
+          shouldRender,
+        });
+      }
+    }
+
+    // Return our collected data for rendering
+    return {
+      cameraPosition,
+      cameraWorldMatrix,
+      lightBuffer,
+      objectBuffer,
+    };
+  }
+
   /** Renders the given scene. */
   private render(scene: GameObject): void {
+    // Collect the rendering data from the scene
+    const renderingData = this.collectRenderQueue(scene);
+    this.pickingCache = renderingData; // Cache the render queue for picking
+    const { cameraPosition, cameraWorldMatrix, lightBuffer, objectBuffer } = renderingData;
+
     if (!this.context.initialized)
       throw new Error("Renderer is not initialized.");
     if (this.camera === undefined)
@@ -237,76 +329,17 @@ class Renderer extends EventTarget {
       },
     });
 
-    // Traverse the scene collecting the items
-    // NOTE: We are using an iterative queue approach here so we can find the camera world position.
-    const lightBuffer: [Light, Vec3, Vec3][] = [];
-    const renderQueue: { obj: RenderableGameObject; worldMatrix: Mat4 }[] = [];
-    const workQueue = [{ obj: scene, worldMatrix: mat4(), shouldRender: true }];
-    // We default to using the camera's position and rotation in local space,
-    // but we will update these values if we find the camera in the scene graph.
-    let cameraPosition: Vec3 = this.camera.position;
-    let cameraWorldMatrix: Mat4 = this.camera.getModelMatrix();
-    while (workQueue.length > 0) {
-      const {
-        obj,
-        worldMatrix,
-        shouldRender: parentShouldRender,
-      } = workQueue.pop()!;
-      const modelMatrix = obj.getModelMatrix();
-      const childWorldMatrix = mult(worldMatrix, modelMatrix);
-      // If this object is a camera, store the camera position for later use (While we have a reference this is the only way to get the camera position in world space)
-      if (obj instanceof Camera && obj === this.camera) {
-        // NOTE: We need the position in world space, so we extract it from the world matrix.
-        cameraPosition = vec3(
-          childWorldMatrix[3][0],
-          childWorldMatrix[3][1],
-          childWorldMatrix[3][2],
-        );
-        cameraWorldMatrix = childWorldMatrix;
-      }
-      // If the object is a light, store the light data for later use
-      if (obj instanceof Light) {
-        const direction = vec3(
-          -childWorldMatrix[2][0],
-          -childWorldMatrix[2][1],
-          -childWorldMatrix[2][2],
-        );
-        lightBuffer.push([
-          obj,
-          // Extract the position and direction from the world matrix
-          vec3(
-            childWorldMatrix[3][0],
-            childWorldMatrix[3][1],
-            childWorldMatrix[3][2],
-          ),
-          direction,
-        ]);
-      }
-      const shouldRender = parentShouldRender && obj.shouldRender(this);
-      // If the object is render add it to the render queue
-      if (obj instanceof RenderableGameObject && shouldRender) {
-        renderQueue.push({ obj, worldMatrix });
-      }
-      // Add the object's children to the work queue
-      for (const child of obj.children) {
-        workQueue.push({
-          obj: child,
-          worldMatrix: childWorldMatrix,
-          shouldRender,
-        });
-      }
-    }
     // Get the camera's view and projection matrices in world space
-    const viewMatrix: Mat4 = inverse(cameraWorldMatrix);
+    const viewMatrix: Mat4 = inverse(cameraWorldMatrix ?? this.camera.getModelMatrix()); // Fall back to local camera position
     const projectionMatrix: Mat4 = this.camera.getProjectionMatrix();
     const viewProjectionMatrix: Mat4 = mult(projectionMatrix, viewMatrix);
     // Render the objects in the render queue
-    for (const { obj, worldMatrix } of renderQueue) {
+    for (const { obj, worldMatrix } of objectBuffer) {
       obj.render({
         webgpu: context,
         pass,
         viewProjectionMatrix,
-        cameraPosition,
+        cameraPosition: cameraPosition ?? this.camera.position, // Fall back to local camera position
         worldMatrix,
         sceneAmbient: this.ambientLightColor,
         lights: lightBuffer,

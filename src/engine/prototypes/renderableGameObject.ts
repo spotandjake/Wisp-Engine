@@ -25,57 +25,78 @@ import Shader from "../shaders/default.wesl?static";
 
 type ShaderCache = {
   shaderModule: GPUShaderModule;
-  attributes: BuffersAndAttributes;
   defs: ShaderDataDefinitions;
   // Cache checks
   device: GPUDevice;
-  geometry: Geometry;
 };
 
 // Memoized lazy shader and definition initialization, so we can share across objects
 let shaderCache: ShaderCache | undefined = undefined;
+const attributeCache: Map<Geometry, [GPUDevice, BuffersAndAttributes]> =
+  new Map();
 const getShaderModuleAndDefs = (
   device: GPUDevice,
   geometry: Geometry,
   vertexCount: number,
-): ShaderCache => {
-  if (
-    shaderCache !== undefined &&
-    device === shaderCache.device &&
-    geometry === shaderCache.geometry
-  )
-    return shaderCache;
-  // Compile our module and get our definitions
-  const shaderModule = device.createShaderModule({ code: Shader });
-  const defs = makeShaderDataDefinitions(Shader);
+): { shaderCache: ShaderCache; attributes: BuffersAndAttributes } => {
+  // Reset the cache if the device has changed
+  if (shaderCache !== undefined && device !== shaderCache.device)
+    shaderCache = undefined;
+  // Initialize our shader if needed
+  if (shaderCache === undefined) {
+    // Compile our module and get our definitions
+    const shaderModule = device.createShaderModule({ code: Shader });
+    const defs = makeShaderDataDefinitions(Shader);
+    shaderCache = { shaderModule, defs, device };
+  }
 
-  // Construct our attribute layout from shader data definitions
-  let attributeBuffers: Arrays = {
-    positions: geometry.positions,
-    normals: geometry.normals,
-    colors:
-      geometry.colors !== undefined
-        ? geometry.colors
-        : new Float32Array(vertexCount * 4).fill(1),
-    uvs:
-      geometry.uvs !== undefined
-        ? geometry.uvs
-        : new Float32Array(vertexCount * 2),
+  // Handle our attribute cache
+  let attributes: [GPUDevice, BuffersAndAttributes] | undefined =
+    attributeCache.get(geometry);
+  if (attributes !== undefined && attributes[0] !== device)
+    attributes = undefined;
+  if (attributes === undefined) {
+    // Construct our attribute layout from shader data definitions
+    let attributeBuffers: Arrays = {
+      positions: geometry.positions,
+      normals: geometry.normals,
+      colors:
+        geometry.colors !== undefined
+          ? geometry.colors
+          : new Float32Array(vertexCount * 4).fill(1),
+      uvs:
+        geometry.uvs !== undefined
+          ? geometry.uvs
+          : new Float32Array(vertexCount * 2),
+    };
+    if (geometry.indices !== undefined)
+      attributeBuffers = { ...attributeBuffers, indices: geometry.indices };
+    attributes = [
+      device,
+      createBuffersAndAttributesFromArrays(device, attributeBuffers),
+    ];
+    attributeCache.set(geometry, attributes);
+  }
+
+  return {
+    attributes: attributes[1],
+    shaderCache,
   };
-  if (geometry.indices !== undefined)
-    attributeBuffers = { ...attributeBuffers, indices: geometry.indices };
-  const attributes = createBuffersAndAttributesFromArrays(
-    device,
-    attributeBuffers,
-  );
-
-  shaderCache = { device, shaderModule, defs, attributes, geometry };
-  return shaderCache;
 };
 
 /** A game object that can be rendered. */
 class RenderableGameObject extends GameObject {
   public material: Material;
+  private renderPipelineCache:
+    | {
+        // The cache is keyed off the device, so we can reset it if the device changes.
+        device: GPUDevice;
+        // The cached data itself
+        pipeline: GPURenderPipeline;
+        // The cached bind group layouts for the pipeline
+        groupLayouts: GPUBindGroupLayout[];
+      }
+    | undefined = undefined;
 
   constructor(position: Vec3, rotation: Vec3, scale: Vec3, material: Material) {
     super(position, rotation, scale);
@@ -117,51 +138,71 @@ class RenderableGameObject extends GameObject {
     const vertexCount = geometry.positions.length / 3;
 
     // Compile the shader and get our definitions
-    const { shaderModule, defs, attributes } = getShaderModuleAndDefs(
+    const { shaderCache, attributes } = getShaderModuleAndDefs(
       webgpu.device,
       geometry,
       vertexCount,
     );
 
-    // Construct our pipeline
-    const pipelineDesc = {
-      vertex: {
-        module: shaderModule,
-        // The entry point for the vertex shader in the shader code.
-        entryPoint: "vertex_main",
-        // The parameters of the vertex shader, including the vertex buffer layouts.
-        buffers: attributes.bufferLayouts,
-      },
-      fragment: {
-        module: shaderModule,
-        // The entry point for the fragment shader in the shader code.
-        entryPoint: "fragment_main",
-        targets: [{ format: webgpu.format }],
-      },
-    };
-    // Create the bind group layouts and pipeline layout
-    const descriptors = makeBindGroupLayoutDescriptors(defs, pipelineDesc);
-    const groupLayouts = descriptors.map((desc) =>
-      webgpu.device.createBindGroupLayout(desc),
-    );
-    const pipelineLayout = webgpu.device.createPipelineLayout({
-      bindGroupLayouts: groupLayouts,
-    });
-    // Create the render pipeline
-    const pipeline = webgpu.device.createRenderPipeline({
-      layout: pipelineLayout,
-      ...pipelineDesc,
-      depthStencil: {
-        format: "depth24plus",
-        depthWriteEnabled: true,
-        depthCompare: "less",
-      },
-      primitive: {
-        topology: "triangle-list",
-        frontFace: "ccw",
-        cullMode: "back",
-      },
-    });
+    // Check if the render pipeline cache is valid for the current device, if not reset it
+    if (
+      this.renderPipelineCache !== undefined &&
+      this.renderPipelineCache.device !== webgpu.device
+    )
+      this.renderPipelineCache = undefined;
+
+    // Check if we have a cached render pipeline
+    if (this.renderPipelineCache === undefined) {
+      // Construct our pipeline
+      const pipelineDesc = {
+        vertex: {
+          module: shaderCache.shaderModule,
+          // The entry point for the vertex shader in the shader code.
+          entryPoint: "vertex_main",
+          // The parameters of the vertex shader, including the vertex buffer layouts.
+          buffers: attributes.bufferLayouts,
+        },
+        fragment: {
+          module: shaderCache.shaderModule,
+          // The entry point for the fragment shader in the shader code.
+          entryPoint: "fragment_main",
+          targets: [{ format: webgpu.format }],
+        },
+      };
+      // Create the bind group layouts and pipeline layout
+      const descriptors = makeBindGroupLayoutDescriptors(
+        shaderCache.defs,
+        pipelineDesc,
+      );
+      const groupLayouts = descriptors.map((desc) =>
+        webgpu.device.createBindGroupLayout(desc),
+      );
+      const pipelineLayout = webgpu.device.createPipelineLayout({
+        bindGroupLayouts: groupLayouts,
+      });
+      // Create the render pipeline
+      const pipeline = webgpu.device.createRenderPipeline({
+        layout: pipelineLayout,
+        ...pipelineDesc,
+        depthStencil: {
+          format: "depth24plus",
+          depthWriteEnabled: true,
+          depthCompare: "less",
+        },
+        primitive: {
+          topology: "triangle-list",
+          frontFace: "ccw",
+          cullMode: "back",
+        },
+      });
+
+      this.renderPipelineCache = {
+        device: webgpu.device,
+        pipeline,
+        groupLayouts,
+      };
+    }
+    const { pipeline, groupLayouts } = this.renderPipelineCache;
 
     // Record the draw commands.
     pass.setPipeline(pipeline);
@@ -169,7 +210,7 @@ class RenderableGameObject extends GameObject {
     // Pass the data to the GPU using our shader ABIs.
     const baseShaderAbiInput = {
       device: webgpu.device,
-      defs,
+      defs: shaderCache.defs,
       layouts: groupLayouts,
       pass,
     };
