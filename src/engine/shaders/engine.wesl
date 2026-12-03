@@ -9,8 +9,10 @@ var<storage, read> lightBuffer: LightBuffer;
 @group(0) @binding(2)
 var<uniform> material: Material;
 @group(0) @binding(3)
-var baseTexture: texture_2d<f32>;
+var<uniform> objectID: u32;
 @group(0) @binding(4)
+var baseTexture: texture_2d<f32>;
+@group(0) @binding(5)
 var baseSampler: sampler;
 
 // Renderer
