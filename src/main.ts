@@ -217,12 +217,12 @@ let previouslyPickedObject: GameObject | null = null;
 canvas.addEventListener("click", async (event: MouseEvent) => {
   try {
     const pickedObject = await renderer.pick(event.clientX, event.clientY);
+    // Clear the old object
+    setPickable(previouslyPickedObject, false);
+    previouslyPickedObject = null;
     // Set the new object
     let isPickable = setPickable(pickedObject, true);
     if (!isPickable) return; // If the object is not pickable, we don't want to set it as the previously picked object
-    // Clear the old object
-    setPickable(previouslyPickedObject, false);
-    // Set the new object
     previouslyPickedObject = pickedObject;
   } catch (error: unknown) {
     console.error("Picking failed:", error);
