@@ -74,6 +74,8 @@ The house model has been taken from SketchFab, and was made by `Lodgelus`, it is
 
 The bed model has been taken from SketchFab, and was made by `dengxiart`, it is available [here](https://sketchfab.com/3d-models/realistic-bed-3d-model-9b97ab81ecba4381b81c5ed8e685bb0a).
 
+The light bulb model has been taken from SketchFab, and was made by `AlexioAlonso`, it is available [here](https://sketchfab.com/3d-models/low-poly-light-bulb-a7d27c2224d94c86a04083de8f9df7db).
+
 ## License
 
 Wisp Engine is open source and distributed under the terms of the license included in this repository. See the `LICENSE` file for details.

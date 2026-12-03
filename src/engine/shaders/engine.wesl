@@ -110,8 +110,8 @@ fn compute_lighting(material: Material, worldPosition: vec3<f32>, normal: vec3<f
         l = offset / distance;
         // Compute the attenuation based on the distance to the light, and the light's intensity.
         let normalizedDistance = distance / light.range;
-        let rangeFalloff = max(1.0 - normalizedDistance * normalizedDistance, 0.0);
-        attenuation = light.intensity * rangeFalloff / distanceSquared;
+        let rangeFalloff = pow(max(1.0 - normalizedDistance * normalizedDistance, 0.0), 2.0);
+        attenuation = light.intensity * rangeFalloff / max(distance, 1.0);
       }
       default: {
         // If the light type is not recognized, we can skip this light to avoid artifacts.

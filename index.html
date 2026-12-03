@@ -13,89 +13,6 @@
     <canvas id="screen" width="512" height="512"></canvas>
 
     <form class="menu" id="menu">
-      <!-- Camera Controls -->
-      <div class="group">
-        <p>
-          <label for="ct">Camera: </label>
-          <input id="ct" type="checkbox" />
-        </p>
-      </div>
-      <div class="group">
-        <p>
-          <label for="cx">Camera <i>x</i>-position:</label>
-          <input
-            id="cx"
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="cy">Camera <i>y</i>-position:</label>
-          <input
-            id="cy"
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="cz">Camera <i>z</i>-position:</label>
-          <input
-            id="cz"
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-      </div>
-      <div class="group">
-        <p>
-          <label for="cRotx">Camera <i>x</i>-rotation:</label>
-          <input
-            id="cRotx"
-            type="range"
-            min="-180"
-            max="180"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="cRoty">Camera <i>y</i>-rotation:</label>
-          <input
-            id="cRoty"
-            type="range"
-            min="-180"
-            max="180"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="cRotz">Camera <i>z</i>-rotation:</label>
-          <input
-            id="cRotz"
-            type="range"
-            min="-180"
-            max="180"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-      </div>
       <!-- Object Controls -->
       <div class="group">
         <p id="itemChoice">
@@ -240,11 +157,6 @@
             <li><kbd>ArrowRight</kbd> - Look right</li>
           </ul>
         </div>
-        <p>
-          The skyCamera can be controlled by using the camera sliders, and the
-          toggle can be used to switch between the player camera and the
-          skyCamera.
-        </p>
         <p>
           The three cubes in the scene can be selected using the radio buttons,
           and their position, rotation, and scale can be adjusted using the

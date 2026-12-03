@@ -1,10 +1,6 @@
-import { vec3, vec4, radians } from "mv-redux";
+import { vec3, vec4, radians, mult } from "mv-redux";
 import { WebGpuUnavailableError } from "./engine/internal/errors";
 import {
-  // Camera Elements
-  cameraToggle,
-  cameraPositions,
-  cameraRotations,
   // Item Movement Elements
   itemToggles,
   itemPositions,
@@ -16,6 +12,7 @@ import Renderer, { RendererUpdateEvent } from "./engine/renderer";
 import Controller from "./engine/controller";
 import GameObject from "./engine/prototypes/gameObject";
 import Material from "./engine/prototypes/material";
+import RenderableGameObject from "./engine/prototypes/renderableGameObject";
 import getGLTFLoader from "./engine/primitives/gltf";
 // Behaviors
 import PlayerController from "./behaviors/playerController";
@@ -52,11 +49,10 @@ try {
 const loadGLTF = getGLTFLoader(renderer);
 const House = await loadGLTF("./models/house/scene.gltf");
 const Bed = await loadGLTF("./models/bed/scene.gltf");
+const LightBulb = await loadGLTF("./models/light/scene.gltf");
 
 // Create some behaviors
 const controller = new Controller(window);
-const cameraSliderBehavior = (gameObject: GameObject) =>
-  new SliderBehavior(gameObject, cameraPositions, cameraRotations, undefined);
 
 // Setup our scene
 const world = new World();
@@ -68,46 +64,77 @@ const ground = new Plane(
   // Grass Green ground
   new Material(
     vec4(0.0, 1.0, 0.0, 1.0),
-    vec4(0.0, 1.0, 0.0, 1.0),
     vec4(1.0, 1.0, 1.0, 1.0),
-    32,
+    vec4(0.1, 0.1, 0.1, 1),
+    16,
     null,
   ),
 );
 world.addChild(ground);
-const house = new House(vec3(0, 1, 0), vec3(0, 0, 0), vec3(0.03, 0.03, 0.03));
-world.addChild(house);
-const bed = new Bed(
-  vec3(6, 1.5, 20),
-  vec3(-Math.PI / 2, (Math.PI / 2) * 2, 0),
-  vec3(4),
-);
-world.addChild(bed);
+// const house = new House(vec3(0, 1, 0), vec3(0, 0, 0), vec3(0.03, 0.03, 0.03));
+// world.addChild(house);
+// const bed = new Bed(
+//   vec3(6, 1.5, 20),
+//   vec3(-Math.PI / 2, (Math.PI / 2) * 2, 0),
+//   vec3(4),
+// );
+// world.addChild(bed);
 
 const sun = new Light(
   vec3(0, 10, 0),
   vec3(radians(-45), radians(45), 0),
   LightType.Directional,
-  1.0,
+  0.05,
   1000.0,
   vec4(1, 1, 1, 1),
 );
 world.addChild(sun);
 
+// Setup 3 distinct colored lights
+const lightConfigs = [
+  { color: vec4(1, 0, 0, 1), position: vec3(-5, 5, -5) },
+  { color: vec4(0, 1, 0, 1), position: vec3(5, 5, -5) },
+  { color: vec4(0, 0, 1, 1), position: vec3(0, 5, 5) },
+];
+for (const config of lightConfigs) {
+  // Create our light
+  const light = new Light(
+    config.position,
+    vec3(0, 0, 0),
+    LightType.Point,
+    10.0,
+    15.0,
+    mult(config.color, 0.1),
+    config.color,
+  );
+  // Create a light bulb to visualize the light
+  const lightBulb = new LightBulb(
+    config.position,
+    vec3(radians(-90), 0, 0),
+    vec3(10, 10, 10),
+  );
+  if (lightBulb.children[0] instanceof RenderableGameObject) {
+    lightBulb.children[0].material = new Material(
+      config.color,
+      config.color,
+      config.color,
+      32,
+      null,
+    );
+  }
+  light.addChild(lightBulb);
+
+  // Add the light to the world
+  world.addChild(light);
+}
+
 // NOTE: The numbers here were picked by hand to give a nice view of the scene.
-const skyCamera = new Camera(
-  vec3(55, 45, 55),
-  vec3(radians(-30), radians(45), 0),
-  canvas.width / canvas.height,
-);
-skyCamera.addBehavior(cameraSliderBehavior(skyCamera));
-world.addChild(skyCamera);
 
 const flashLight = new Light(
   vec3(0, 0, 0),
   vec3(0, 0, 0),
   LightType.Point,
-  25.0,
+  0.015,
   100.0,
   vec4(1, 1, 1, 1),
 );
@@ -180,15 +207,7 @@ itemB.addChild(itemC);
 
 // Set our basic renderer properties
 renderer.setScene(world);
-const pickCamera = () => {
-  if (cameraToggle.checked) {
-    renderer.setCamera(skyCamera);
-  } else {
-    renderer.setCamera(playerCamera);
-  }
-};
-pickCamera();
-cameraToggle.addEventListener("change", pickCamera);
+renderer.setCamera(playerCamera);
 
 // Expose a basic rendering loop
 renderer.addEventListener("engineUpdate", (event: Event) => {
