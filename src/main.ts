@@ -209,6 +209,17 @@ itemB.addChild(itemC);
 renderer.setScene(world);
 renderer.setCamera(playerCamera);
 
+// Setup our picking
+canvas.addEventListener("click", async (event: MouseEvent) => {
+  try {
+    const pickedObject = await renderer.pick(event.clientX, event.clientY);
+    console.log(pickedObject);
+    if (pickedObject === null) return;
+  } catch (error: unknown) {
+    console.error("Picking failed:", error);
+  }
+});
+
 // Expose a basic rendering loop
 renderer.addEventListener("engineUpdate", (event: Event) => {
   if (!(event instanceof RendererUpdateEvent)) return;

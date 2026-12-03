@@ -2,7 +2,9 @@
 import super::engine::{ 
   renderer,
   apply_fragment_processing,
-  objectID
+  hold_unused_data_for_picking_pass,
+  hold_unused_data_for_rendering_pass,
+  objectID,
 };
 
 // Bind our uniforms
@@ -64,8 +66,7 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
 /** The fragment shader, takes a VertexOutput and returns a color. */
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
-  // We need to use the objectID in the fragment shader to ensure that it is not optimized away by the compiler. We can do this by using it in a dummy computation (It's cheap and makes life simple on the cpu)
-  let _objectID = objectID;
+  hold_unused_data_for_rendering_pass();
 
   return apply_fragment_processing(
     input.worldPosition,
@@ -77,5 +78,6 @@ fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
 
 @fragment
 fn fragment_main_picking(input: VertexOutput) -> @location(0) u32 {
+  hold_unused_data_for_picking_pass();
   return objectID;
 }
