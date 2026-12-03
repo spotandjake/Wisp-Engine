@@ -175,3 +175,18 @@ fn apply_fragment_processing(
   let mappedRgb = hdrColor / (hdrColor + vec3<f32>(1.0));
   return vec4<f32>(mappedRgb, surfaceColor.a);
 }
+
+/** Holds the unused data for the picking pass. */
+fn hold_unused_data_for_picking_pass() {
+  // lightBuffer is never used in the picking pass, but we don't want it optimized away to keep our shader abi's the same between the picking and rendering passes. We can do this by using it in a dummy computation (It's cheap and makes life simple on the cpu)
+  let _l = lightBuffer;
+  let _m = material;
+  let _bT = baseTexture;
+  let _bS = baseSampler;
+}
+
+/** Holds the unused data for the rendering pass. */
+fn hold_unused_data_for_rendering_pass() {
+  // objectID is never used in the main rendering pass, but we don't want it optimized away to keep our shader abi's the same between the picking and rendering passes. We can do this by using it in a dummy computation (It's cheap and makes life simple on the cpu)
+  let _o = objectID;
+}

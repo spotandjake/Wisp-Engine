@@ -17,6 +17,8 @@ export type RendererContext = {
   format: GPUTextureFormat;
   /** The shared WebGPU depth texture. */
   depthTexture: GPUTexture;
+  /** The shared WebGPU picking texture. */
+  pickingTexture: GPUTexture;
 };
 
 /** The context for a render pass. */
@@ -60,14 +62,14 @@ export type TextureReference = Symbol;
 /** Rendering data cache. */
 type RenderingDataCache = {
   /** The camera position in world space */
-  cameraPosition: Vec3 | undefined;
-  /** The camera world matrix. */
-  cameraWorldMatrix: Mat4 | undefined;
+  cameraPosition: Vec3;
+  /** The camera view-projection matrix. */
+  viewProjectionMatrix: Mat4;
   /** The light buffer, and world positions and rotations. */
   lightBuffer: [Light, Vec3, Vec3][];
   /** The object buffer. */
   objectBuffer: { obj: RenderableGameObject; worldMatrix: Mat4 }[];
-}
+};
 
 /**
  * The main WebGPU renderer class.
@@ -156,6 +158,16 @@ class Renderer extends EventTarget {
       usage: GPUTextureUsage.RENDER_ATTACHMENT,
     });
 
+    // Construct our picking texture
+    const pickingTexture = device.createTexture({
+      size: {
+        width: this.canvas.width,
+        height: this.canvas.height,
+      },
+      format: "r32uint",
+      usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+    });
+
     // Store our rendering context for later use.
     this.context = {
       initialized: true,
@@ -164,6 +176,7 @@ class Renderer extends EventTarget {
         device,
         format,
         depthTexture,
+        pickingTexture,
       },
     };
 
@@ -187,6 +200,7 @@ class Renderer extends EventTarget {
     if (this.context.initialized) {
       const rendererContext = this.context.context;
       const oldDepthTexture = rendererContext.depthTexture;
+      const oldPickingTexture = rendererContext.pickingTexture;
 
       rendererContext.depthTexture = rendererContext.device.createTexture({
         size: { width, height },
@@ -194,7 +208,14 @@ class Renderer extends EventTarget {
         usage: GPUTextureUsage.RENDER_ATTACHMENT,
       });
 
+      rendererContext.pickingTexture = rendererContext.device.createTexture({
+        size: { width, height },
+        format: "r32uint",
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
+      });
+
       oldDepthTexture.destroy();
+      oldPickingTexture.destroy();
     }
 
     if (this.camera !== undefined && this.camera.autoResize) {
@@ -217,12 +238,12 @@ class Renderer extends EventTarget {
   }
 
   /** Internal Rendering Helper to convert the scene into a render queue. */
-  private collectRenderQueue(scene: GameObject): RenderingDataCache {
+  private collectRenderQueue(scene: GameObject, camera: Camera): RenderingDataCache {
     // Traverse the scene collecting the items
     // NOTE: We use an iterative work queue approach here to collect scene objects before rendering.
     // This allows us todo a lot, such as numbering objects, and finding the camera position in world space.
-    let cameraPosition: Vec3 | undefined;
-    let cameraWorldMatrix: Mat4 | undefined;
+    let cameraPosition: Vec3 = camera.position;
+    let cameraWorldMatrix: Mat4 = camera.getModelMatrix();
     const lightBuffer: [Light, Vec3, Vec3][] = [];
     const objectBuffer: { obj: RenderableGameObject; worldMatrix: Mat4 }[] = [];
 
@@ -280,10 +301,15 @@ class Renderer extends EventTarget {
       }
     }
 
+    // Compute the camera's view and projection matrices in world space
+    const viewMatrix: Mat4 = inverse(cameraWorldMatrix);
+    const projectionMatrix: Mat4 = camera.getProjectionMatrix();
+    const viewProjectionMatrix: Mat4 = mult(projectionMatrix, viewMatrix);
+
     // Return our collected data for rendering
     return {
       cameraPosition,
-      cameraWorldMatrix,
+      viewProjectionMatrix,
       lightBuffer,
       objectBuffer,
     };
@@ -291,17 +317,17 @@ class Renderer extends EventTarget {
 
   /** Renders the given scene. */
   private render(scene: GameObject): void {
-    // Collect the rendering data from the scene
-    const renderingData = this.collectRenderQueue(scene);
-    this.pickingCache = renderingData; // Cache the render queue for picking
-    const { cameraPosition, cameraWorldMatrix, lightBuffer, objectBuffer } = renderingData;
-
     if (!this.context.initialized)
       throw new Error("Renderer is not initialized.");
     if (this.camera === undefined)
       throw new Error("No camera set for the renderer.");
-
     const context = this.context.context;
+
+    // Collect the rendering data from the scene
+    const renderingData = this.collectRenderQueue(scene, this.camera);
+    this.pickingCache = renderingData; // Cache the render queue for picking
+    const { cameraPosition, viewProjectionMatrix, lightBuffer, objectBuffer } =
+      renderingData;
 
     // Create the command encoder.
     const encoder = context.device.createCommandEncoder();
@@ -329,17 +355,13 @@ class Renderer extends EventTarget {
       },
     });
 
-    // Get the camera's view and projection matrices in world space
-    const viewMatrix: Mat4 = inverse(cameraWorldMatrix ?? this.camera.getModelMatrix()); // Fall back to local camera position
-    const projectionMatrix: Mat4 = this.camera.getProjectionMatrix();
-    const viewProjectionMatrix: Mat4 = mult(projectionMatrix, viewMatrix);
     // Render the objects in the render queue
     for (const { obj, worldMatrix } of objectBuffer) {
       obj.render({
         webgpu: context,
         pass,
         viewProjectionMatrix,
-        cameraPosition: cameraPosition ?? this.camera.position, // Fall back to local camera position
+        cameraPosition,
         worldMatrix,
         sceneAmbient: this.ambientLightColor,
         lights: lightBuffer,
@@ -353,7 +375,120 @@ class Renderer extends EventTarget {
     context.device.queue.submit([encoder.finish()]);
   }
 
+  private pickingPass(
+    context: RendererContext,
+    readBuffer: GPUBuffer,
+    snapshot: RenderingDataCache,
+    x: number,
+    y: number,
+  ): void {
+    const { cameraPosition, viewProjectionMatrix } = snapshot;
+    // Create the command encoder.
+    const encoder = context.device.createCommandEncoder();
+    // Begin the render pass.
+    const pass = encoder.beginRenderPass({
+      colorAttachments: [
+        {
+          view: context.pickingTexture.createView(),
+          // The background color for the picking pass (transparent)
+          clearValue: {
+            r: 0,
+            g: 0,
+            b: 0,
+            a: 0,
+          },
+          loadOp: "clear",
+          storeOp: "store",
+        },
+      ],
+      depthStencilAttachment: {
+        view: context.depthTexture.createView(),
+        depthClearValue: 1,
+        depthLoadOp: "clear",
+        depthStoreOp: "store",
+      },
+    });
+
+    // Render the objects in the render queue
+    for (let i = 0; i < snapshot.objectBuffer.length; i++) {
+      const { obj, worldMatrix } = snapshot.objectBuffer[i];
+      obj.pickingPass(
+        {
+          webgpu: context,
+          pass,
+          viewProjectionMatrix,
+          cameraPosition,
+          worldMatrix,
+          sceneAmbient: this.ambientLightColor,
+          lights: [],
+          textureStore: this.textureStore,
+        },
+        i + 1, // Object IDs start at 1, 0 is reserved for "no object"
+      );
+    }
+
+    // End the render pass and submit the commands to the GPU.
+    pass.end();
+
+    // Copy the picking texture to the read buffer
+    encoder.copyTextureToBuffer(
+      { texture: context.pickingTexture, origin: { x, y, z: 0 } },
+      { buffer: readBuffer },
+      { width: 1, height: 1, depthOrArrayLayers: 1 },
+    );
+    // Submit the commands to the GPU.
+    context.device.queue.submit([encoder.finish()]);
+  }
+
   // Public api
+  /** Performs a picking operation on the current frame. */
+  public async pick(
+    clientX: number,
+    clientY: number,
+  ): Promise<GameObject | null> {
+    if (!this.context.initialized || this.pickingCache === undefined)
+      return null;
+
+    // Compute the pixel coordinates from the client coordinates
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width === 0 || rect.height === 0) return null;
+    const x = Math.floor(
+      ((clientX - rect.left) * this.canvas.width) / rect.width,
+    );
+    const y = Math.floor(
+      ((clientY - rect.top) * this.canvas.height) / rect.height,
+    );
+    if (x < 0 || x >= this.canvas.width || y < 0 || y >= this.canvas.height)
+      return null;
+
+    // If we don't have a picking cache we can't perform picking
+    if (this.pickingCache === undefined) return null;
+    const snapshot = this.pickingCache;
+    const { device } = this.context.context;
+
+    // Create a buffer to render the picking pass into, and then copy the texel at (x, y) into a read buffer.
+    const readBuffer = device.createBuffer({
+      size: 4,
+      usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ,
+    });
+
+    // Submit the encoder containing the pick pass and copyTextureToBuffer here.
+    try {
+      // Render the picking pass
+      this.pickingPass(this.context.context, readBuffer, snapshot, x, y);
+      
+      // Map the read buffer and read the object ID from it
+      await readBuffer.mapAsync(GPUMapMode.READ);
+      const id = new Uint32Array(readBuffer.getMappedRange())[0];
+      // Return the object corresponding to the ID, or null if the ID is 0 (no object)
+      return id === 0 ? null : (snapshot.objectBuffer[id - 1]?.obj ?? null);
+    } finally {
+      // Unmap and destroy the read buffer to free up resources
+      if (readBuffer.mapState === "mapped") readBuffer.unmap();
+      readBuffer.destroy();
+    }
+  }
+
   /** Gets the camera the renderer is rendering from. */
   public getCamera(): Camera | undefined {
     return this.camera;
