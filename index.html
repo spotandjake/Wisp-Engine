@@ -14,127 +14,121 @@
 
     <form class="menu" id="menu">
       <!-- Object Controls -->
-      <div class="group">
-        <p id="itemChoice">
-          <label for="ct">Item: </label>
-          <input type="radio" id="itemA" name="ct" value="cubeA" checked />
-          <input type="radio" id="itemB" name="ct" value="cubeB" />
-          <input type="radio" id="itemC" name="ct" value="cubeC" />
-        </p>
-      </div>
-      <div class="group">
-        <p>
-          <label for="ix">Item <i>x</i>-position:</label>
-          <input
-            id="ix"
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="iy">Item <i>y</i>-position:</label>
-          <input
-            id="iy"
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="iz">Item <i>z</i>-position:</label>
-          <input
-            id="iz"
-            type="range"
-            min="-100"
-            max="100"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-      </div>
-      <div class="group">
-        <p>
-          <label for="iRotx">Item <i>x</i>-rotation:</label>
-          <input
-            id="iRotx"
-            type="range"
-            min="-180"
-            max="180"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="iRoty">Item <i>y</i>-rotation:</label>
-          <input
-            id="iRoty"
-            type="range"
-            min="-180"
-            max="180"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="iRotz">Item <i>z</i>-rotation:</label>
-          <input
-            id="iRotz"
-            type="range"
-            min="-180"
-            max="180"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-      </div>
-      <div class="group">
-        <p>
-          <label for="iScalex">Item <i>x</i>-scale:</label>
-          <input
-            id="iScalex"
-            type="range"
-            min="0"
-            max="10"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="iScaley">Item <i>y</i>-scale:</label>
-          <input
-            id="iScaley"
-            type="range"
-            min="0"
-            max="10"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
-        <p>
-          <label for="iScalez">Item <i>z</i>-scale:</label>
-          <input
-            id="iScalez"
-            type="range"
-            min="0"
-            max="10"
-            step="1"
-            value="0.0"
-          />
-          <span aria-hidden="true">0.00</span>
-        </p>
+      <div id="item-controls">
+        <div class="group">
+          <p>
+            <label for="ix">Item <i>x</i>-position:</label>
+            <input
+              id="ix"
+              type="range"
+              min="-100"
+              max="100"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+          <p>
+            <label for="iy">Item <i>y</i>-position:</label>
+            <input
+              id="iy"
+              type="range"
+              min="-100"
+              max="100"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+          <p>
+            <label for="iz">Item <i>z</i>-position:</label>
+            <input
+              id="iz"
+              type="range"
+              min="-100"
+              max="100"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+        </div>
+        <div class="group">
+          <p>
+            <label for="iRotx">Item <i>x</i>-rotation:</label>
+            <input
+              id="iRotx"
+              type="range"
+              min="-180"
+              max="180"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+          <p>
+            <label for="iRoty">Item <i>y</i>-rotation:</label>
+            <input
+              id="iRoty"
+              type="range"
+              min="-180"
+              max="180"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+          <p>
+            <label for="iRotz">Item <i>z</i>-rotation:</label>
+            <input
+              id="iRotz"
+              type="range"
+              min="-180"
+              max="180"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+        </div>
+        <div class="group">
+          <p>
+            <label for="iScalex">Item <i>x</i>-scale:</label>
+            <input
+              id="iScalex"
+              type="range"
+              min="0"
+              max="10"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+          <p>
+            <label for="iScaley">Item <i>y</i>-scale:</label>
+            <input
+              id="iScaley"
+              type="range"
+              min="0"
+              max="10"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+          <p>
+            <label for="iScalez">Item <i>z</i>-scale:</label>
+            <input
+              id="iScalez"
+              type="range"
+              min="0"
+              max="10"
+              step="1"
+              value="0.0"
+            />
+            <span aria-hidden="true">0.00</span>
+          </p>
+        </div>
       </div>
       <div class="group">
         <p>
@@ -158,9 +152,9 @@
           </ul>
         </div>
         <p>
-          The three cubes in the scene can be selected using the radio buttons,
-          and their position, rotation, and scale can be adjusted using the
-          sliders.
+          I don't make everything pickable here, only the three cubes and the
+          lights can be picked. The rest of the objects are not pickable, and
+          will play an error sound when you try to pick them.
         </p>
       </div>
     </form>
