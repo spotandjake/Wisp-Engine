@@ -1,7 +1,8 @@
 // Import the engine module for the primitives helpers and types
 import super::engine::{ 
   renderer,
-  apply_fragment_processing
+  apply_fragment_processing,
+  objectID
 };
 
 // Bind our uniforms
@@ -63,10 +64,18 @@ fn vertex_main(input: VertexInput) -> VertexOutput {
 /** The fragment shader, takes a VertexOutput and returns a color. */
 @fragment
 fn fragment_main(input: VertexOutput) -> @location(0) vec4<f32> {
+  // We need to use the objectID in the fragment shader to ensure that it is not optimized away by the compiler. We can do this by using it in a dummy computation (It's cheap and makes life simple on the cpu)
+  let _objectID = objectID;
+
   return apply_fragment_processing(
     input.worldPosition,
     input.normal,
     input.uv,
     input.color
   );
+}
+
+@fragment
+fn fragment_main_picking(input: VertexOutput) -> @location(0) u32 {
+  return objectID;
 }

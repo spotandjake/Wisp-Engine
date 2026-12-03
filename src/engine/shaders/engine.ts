@@ -72,11 +72,13 @@ export interface EngineShaderAbiInput {
   material: Material;
   /** The renderer data to use for the engine shader. */
   renderer: RendererData;
+  /** The object ID to use for the engine shader. */
+  objectID: number;
 }
 /** The interface for the engine shader ABI. */
 export default (
   { device, defs, layouts, pass }: StandardShaderAbiInput,
-  { textureStore, lights, material, renderer }: EngineShaderAbiInput,
+  { textureStore, lights, material, renderer, objectID }: EngineShaderAbiInput,
 ) => {
   // Get the material texture if it has one
   const materialTexture =
@@ -111,6 +113,10 @@ export default (
     size: getViewSize(materialStructView),
     usage: defaultUsage,
   });
+  const objectIDBuffer = device.createBuffer({
+    size: 4, // Size of a u32
+    usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
+  });
 
   // Create our texture and sampler for the material
   const texture =
@@ -140,6 +146,7 @@ export default (
     rendererStructBuffer,
     lightStructBuffer,
     materialStructBuffer,
+    objectIDBuffer,
   ];
   const bindGroup = device.createBindGroup({
     layout: layouts[BIND_GROUP],
@@ -192,6 +199,8 @@ export default (
     0,
     getBuff(materialStructView),
   );
+  // Set the object ID in the buffer
+  device.queue.writeBuffer(objectIDBuffer, 0, new Uint32Array([objectID]));
 
   // Bind the bind group to the render pass
   pass.setBindGroup(BIND_GROUP, bindGroup);

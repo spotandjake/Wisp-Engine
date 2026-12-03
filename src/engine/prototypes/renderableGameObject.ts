@@ -84,19 +84,20 @@ const getShaderModuleAndDefs = (
   };
 };
 
+type PipelineCache = {
+  // The cache is keyed off the device, so we can reset it if the device changes.
+  device: GPUDevice;
+  // The cached data itself
+  pipeline: GPURenderPipeline;
+  // The cached bind group layouts for the pipeline
+  groupLayouts: GPUBindGroupLayout[];
+};
+
 /** A game object that can be rendered. */
 class RenderableGameObject extends GameObject {
   public material: Material;
-  private renderPipelineCache:
-    | {
-        // The cache is keyed off the device, so we can reset it if the device changes.
-        device: GPUDevice;
-        // The cached data itself
-        pipeline: GPURenderPipeline;
-        // The cached bind group layouts for the pipeline
-        groupLayouts: GPUBindGroupLayout[];
-      }
-    | undefined = undefined;
+  private renderPipelineCache?: PipelineCache = undefined;
+  private pickingPipelineCache?: PipelineCache = undefined;
 
   constructor(position: Vec3, rotation: Vec3, scale: Vec3, material: Material) {
     super(position, rotation, scale);
@@ -223,6 +224,145 @@ class RenderableGameObject extends GameObject {
         cameraPosition: cameraPosition,
         viewProjection: viewProjectionMatrix,
       },
+      objectID: 0 // We don't care about the id's in the main rendering pass
+    });
+
+    const modelMatrix = mult(worldMatrix, this.getModelMatrix());
+    defaultShaderAbi(baseShaderAbiInput, {
+      modelMatrix: modelMatrix,
+      normalMatrix: normalMatrix(modelMatrix, true),
+    });
+
+    // Bind the vertex shader attributes
+    pass.setVertexBuffer(0, attributes.buffers[0]);
+    pass.setVertexBuffer(1, attributes.buffers[1]);
+    pass.setVertexBuffer(2, attributes.buffers[2]);
+    pass.setVertexBuffer(3, attributes.buffers[3]);
+
+    // Draw geometry.
+    if (
+      attributes.indexBuffer !== undefined &&
+      attributes.indexFormat !== undefined &&
+      attributes.numElements !== undefined
+    ) {
+      // If we have an index buffer, use it to draw the geometry.
+      pass.setIndexBuffer(attributes.indexBuffer, attributes.indexFormat);
+      pass.drawIndexed(attributes.numElements);
+    } else {
+      // Otherwise draw the geometry using the vertex count.
+      pass.draw(vertexCount);
+    }
+  }
+
+  /**
+   * Renders the game object to the picking buffer, using the default shader.
+   *
+   * NOTE: If you want to use a custom shader, you should override this method in a subclass.
+   * NOTE: You must respect all of our conventions
+   *
+   * @param passRenderContext - The context for the current render pass
+   * @param objectID - The unique ID of the object to render for picking (0 is reserved for "no object")
+   */
+  public pickingPass({
+    webgpu,
+    pass,
+    viewProjectionMatrix,
+    cameraPosition,
+    worldMatrix,
+    sceneAmbient,
+    textureStore,
+  }: PassRendererContext, objectID: number): void {
+    // Get the geometry
+    const geometry = this.getGeometry();
+    const vertexCount = geometry.positions.length / 3;
+
+    // Compile the shader and get our definitions
+    const { shaderCache, attributes } = getShaderModuleAndDefs(
+      webgpu.device,
+      geometry,
+      vertexCount,
+    );
+
+    // Check if the picking pipeline cache is valid for the current device, if not reset it
+    if (
+      this.pickingPipelineCache !== undefined &&
+      this.pickingPipelineCache.device !== webgpu.device
+    )
+      this.pickingPipelineCache = undefined;
+
+    // Check if we have a cached picking pipeline
+    if (this.pickingPipelineCache === undefined) {
+      // Construct our pipeline
+      const pipelineDesc = {
+        vertex: {
+          module: shaderCache.shaderModule,
+          // The entry point for the vertex shader in the shader code.
+          entryPoint: "vertex_main",
+          // The parameters of the vertex shader, including the vertex buffer layouts.
+          buffers: attributes.bufferLayouts,
+        },
+        fragment: {
+          module: shaderCache.shaderModule,
+          // The entry point for the fragment shader in the shader code.
+          entryPoint: "fragment_main_picking",
+          targets: [{ format: "r32uint" as const }],
+        },
+      };
+      // Create the bind group layouts and pipeline layout
+      const descriptors = makeBindGroupLayoutDescriptors(
+        shaderCache.defs,
+        pipelineDesc,
+      );
+      const groupLayouts = descriptors.map((desc) =>
+        webgpu.device.createBindGroupLayout(desc),
+      );
+      const pipelineLayout = webgpu.device.createPipelineLayout({
+        bindGroupLayouts: groupLayouts,
+      });
+      // Create the render pipeline
+      const pipeline = webgpu.device.createRenderPipeline({
+        layout: pipelineLayout,
+        ...pipelineDesc,
+        depthStencil: {
+          format: "depth24plus",
+          depthWriteEnabled: true,
+          depthCompare: "less",
+        },
+        primitive: {
+          topology: "triangle-list",
+          frontFace: "ccw",
+          cullMode: "back",
+        },
+      });
+
+      this.pickingPipelineCache = {
+        device: webgpu.device,
+        pipeline,
+        groupLayouts,
+      };
+    }
+    const { pipeline, groupLayouts } = this.pickingPipelineCache;
+
+    // Record the draw commands.
+    pass.setPipeline(pipeline);
+
+    // Pass the data to the GPU using our shader ABIs.
+    const baseShaderAbiInput = {
+      device: webgpu.device,
+      defs: shaderCache.defs,
+      layouts: groupLayouts,
+      pass,
+    };
+    engineShaderAbi(baseShaderAbiInput, {
+      textureStore,
+      lights: [], // NOTE: We avoid passing the lights here because we don't need them for picking, and it saves some performance.
+      material: this.material,
+      renderer: {
+        sceneAmbient: sceneAmbient,
+        cameraPosition: cameraPosition,
+        viewProjection: viewProjectionMatrix,
+      },
+      objectID
     });
 
     const modelMatrix = mult(worldMatrix, this.getModelMatrix());
