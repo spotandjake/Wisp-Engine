@@ -63,6 +63,7 @@ const invalid_pickable = new Audio("./sounds/error.mp3");
 // Initiate our GLTF loader
 const loadGLTF = getGLTFLoader(renderer);
 const House = await loadGLTF("./models/house/scene.gltf");
+const SimpleHouse = await loadGLTF("./models/simple_house/scene.gltf");
 const Bed = await loadGLTF("./models/bed/scene.gltf");
 const LightBulb = await loadGLTF("./models/light/scene.gltf");
 
@@ -121,6 +122,13 @@ const bed = new Bed(
   vec3(4),
 );
 world.addChild(bed);
+
+const simpleHouse = new SimpleHouse(
+  vec3(-150, 0, 150),
+  vec3(radians(-90), 0, 0),
+  vec3(0.0025),
+);
+world.addChild(simpleHouse);
 
 const sun = new Light(
   vec3(0, 10, 0),
