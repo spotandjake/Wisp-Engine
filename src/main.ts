@@ -30,6 +30,8 @@ import Cube from "./engine/primitives/cube";
 import Light, { LightType } from "./engine/primitives/light";
 import Player from "./objects/player";
 
+import LazyGLTF from "./objects/lazyGltf";
+
 // Get our dom items
 const canvas = document.getElementById("screen") as HTMLCanvasElement;
 
@@ -66,16 +68,51 @@ const invalid_pickable = new Audio("./sounds/error.mp3");
 
 // Initiate our GLTF loader
 const loadGLTF = getGLTFLoader(renderer);
-const House = await loadGLTF("./models/house/scene.gltf");
-const Bed = await loadGLTF("./models/bed/scene.gltf");
 const LightBulb = await loadGLTF("./models/light/scene.gltf");
-const Car = await loadGLTF("./models/tesla_2018_model_3/scene.gltf");
 
 // Create some behaviors
 const controller = new Controller(window);
 
 // Setup our scene
 const world = new World();
+
+// Setup our car lazily
+const car = new LazyGLTF(
+  vec3(40, 3.5, 0),
+  vec3(0, 0, 0),
+  vec3(0.05),
+  "./models/tesla_2018_model_3/scene.gltf",
+  renderer,
+);
+// const Car = await loadGLTF("./models/tesla_2018_model_3/scene.gltf");
+
+// const car = new Car(vec3(40, 3.5, 0), vec3(0, 0, 0), vec3(0.05));
+car.isPickable = true;
+car.addBehavior(newPickableBehavior(car));
+world.addChild(car);
+
+// Setup our bed lazily
+const bed = new LazyGLTF(
+  vec3(6, 1.5, 20),
+  vec3(0, (Math.PI / 2) * 2, 0),
+  vec3(4),
+  "./models/bed/scene.gltf",
+  renderer,
+);
+
+bed.isPickable = true;
+bed.addBehavior(newPickableBehavior(bed));
+world.addChild(bed);
+
+// Setup our house lazily
+const house = new LazyGLTF(
+  vec3(0, 1, 0),
+  vec3(0, 0, 0),
+  vec3(0.03, 0.03, 0.03),
+  "./models/house/scene.gltf",
+  renderer,
+);
+world.addChild(house);
 
 // Setup our player
 const flashLight = new Light(
@@ -117,27 +154,16 @@ const ground = new Plane(
 );
 world.addChild(ground);
 
-// Setup our house and bed
-const house = new House(vec3(0, 1, 0), vec3(0, 0, 0), vec3(0.03, 0.03, 0.03));
-world.addChild(house);
-const bed = new Bed(vec3(6, 1.5, 20), vec3(0, (Math.PI / 2) * 2, 0), vec3(4));
-world.addChild(bed);
-
-// Add our car
-const car = new Car(vec3(40, 3.5, 0), vec3(0, 0, 0), vec3(0.05));
-car.isPickable = true;
-car.addBehavior(newPickableBehavior(car));
-world.addChild(car);
-
 // Add the sun
 const sun = new Light(
-  vec3(0, 10, 0),
+  vec3(0, 40, 0),
   vec3(radians(-45), radians(45), 0),
   LightType.Directional,
-  0.1,
+  0.125,
   1000.0,
   vec4(1, 1, 1, 1),
 );
+sun.addChild(new LightBulb(vec3(0, 0, 0), vec3(0, 0, 0), vec3(25)));
 world.addChild(sun);
 
 // Setup 3 distinct colored lights
