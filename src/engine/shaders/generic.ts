@@ -13,6 +13,12 @@ export interface StandardShaderAbiInput {
   pass: GPURenderPassEncoder;
 }
 
+/** A small helper to get the size of a structured view. */
+export const getViewSize = (view: StructuredView) =>
+  view.arrayBuffer.byteLength;
+/** A small helper to get the buffer of a structured view. */
+export const getBuff = (view: StructuredView) => view.arrayBuffer;
+
 /** A structured view of a specific shader data type. */
 export type StructView<T> = Omit<StructuredView, "set"> & {
   set: (data: T) => void;

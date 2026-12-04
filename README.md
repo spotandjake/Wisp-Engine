@@ -55,6 +55,7 @@ These dependencies are bundled with the project and used at runtime. They provid
 - [`mv-redux`](https://www.npmjs.com/package/mv-redux) – A lightweight mathematics library providing vector and matrix operations used throughout the engine.
 - [`webgpu-utils`](https://www.npmjs.com/package/webgpu-utils) – Provides utility functions and abstractions for working with WebGPU, particularly when interacting with shaders and GPU resources.
   - Initially, these operations were implemented manually (older Git commits contain the original implementations). However, WebGPU is a relatively low-level API with a fair amount of repetitive boilerplate. This library helps reduce that complexity without hiding the underlying API.
+- [`stats.js`](https://github.com/mrdoob/stats.js/) - Provides a three.js like fps counter.
 
 ### Development Dependencies
 
@@ -75,6 +76,8 @@ The house model has been taken from SketchFab, and was made by `Lodgelus`, it is
 The bed model has been taken from SketchFab, and was made by `dengxiart`, it is available [here](https://sketchfab.com/3d-models/realistic-bed-3d-model-9b97ab81ecba4381b81c5ed8e685bb0a).
 
 The light bulb model has been taken from SketchFab, and was made by `AlexioAlonso`, it is available [here](https://sketchfab.com/3d-models/low-poly-light-bulb-a7d27c2224d94c86a04083de8f9df7db).
+
+The car model has been taken from SketchFab, and was made by `Ameer Studio`, it is available [here](https://sketchfab.com/3d-models/tesla-2018-model-3-5ef9b845aaf44203b6d04e2c677e444f).
 
 ## License
 

@@ -1,16 +1,35 @@
 // This module implements a GLTF based renderable object
-import type { Vec3, Vec4 } from "mv-redux";
+import type { Mat4, Vec3, Vec4 } from "mv-redux";
 import type { Geometry } from "../geometry";
 import {
   WebIO,
   type Material as GltfMaterial,
+  type Node,
   type Primitive,
 } from "@gltf-transform/core";
-import { vec4, vec3 } from "mv-redux";
+import { vec4, vec3, mat4, mult } from "mv-redux";
 import Renderer from "../renderer";
 import Material from "../prototypes/material";
 import GameObject from "../prototypes/gameObject";
 import RenderableGameObject from "../prototypes/renderableGameObject";
+
+/** A node in a gltf element */
+class GltfNode extends GameObject {
+  public name: string;
+  /** The precomputed transformation matrix for the node. */
+  private readonly gltfMatrix: Mat4;
+
+  constructor(node: Node) {
+    super(vec3(0, 0, 0), vec3(0, 0, 0), vec3(1, 1, 1));
+    this.name = node.getName() || "GLTFNode";
+    /** Convert the GLTF matrix to a Mat4 */
+    this.gltfMatrix = mat4(...node.getMatrix());
+  }
+
+  public override getModelMatrix(): Mat4 {
+    return mult(super.getModelMatrix(), this.gltfMatrix);
+  }
+}
 
 /** Converts a GLTF material to an engine material */
 const convertGltfMaterialToEngineMaterial = async (
@@ -57,6 +76,7 @@ const convertGltfMaterialToEngineMaterial = async (
     32,
     textureReference,
     normalTextureReference,
+    gltfMaterial.getAlphaMode(),
   );
 };
 
@@ -143,54 +163,63 @@ export default (renderer: Renderer) => {
     // Load the gltf
     const document = await io.read(gltfPath);
 
-    // Get the root and the meshes from the gltf document
+    // Traverse the hierarchy and create a GameObject for each node, applying the node's transform to the GameObject.
     const root = document.getRoot();
-    const meshes = root.listMeshes();
-    // Extract the individual child meshes from the primitives
-    const parts: GameObject[] = [];
-    for (const mesh of meshes) {
-      // Get the primitives that actually make up the mesh
-      const primitives = mesh.listPrimitives();
-      for (const primitive of primitives) {
-        // Extract the material from the primitive
-        const rawMaterial = primitive.getMaterial();
-        const material = await convertGltfMaterialToEngineMaterial(
-          renderer,
-          rawMaterial,
-          baseColor,
-        );
-        // Extract the geometry from the primitive
-        const geometry = convertGltfGeometryToEngineGeometry(primitive);
+    const scene = root.getDefaultScene() ?? root.listScenes()[0];
+    if (!scene) throw new Error("GLTF document has no scene");
 
-        // Create a new class that extends RenderableGameObject and overrides the getGeometry method
-        const part = class GLTFPart extends RenderableGameObject {
-          public name: string = mesh.getName() || "GLTFPart";
-          constructor(
-            position: Vec3,
-            rotation: Vec3,
-            scale: Vec3,
-            material: Material,
-          ) {
-            super(position, rotation, scale, material);
-          }
-          protected override getGeometry(): Geometry {
-            return geometry;
-          }
-        };
+    const createNode = async (node: Node): Promise<GltfNode> => {
+      const gameNode = new GltfNode(node);
+      const mesh = node.getMesh();
 
-        // Add the part to the list of parts
-        parts.push(
-          new part(vec3(0, 0, 0), vec3(0, 0, 0), vec3(1, 1, 1), material),
-        );
+      // If it is a mesh we can add a renderable part for it
+      if (mesh) {
+        for (const primitive of mesh.listPrimitives()) {
+          const material = await convertGltfMaterialToEngineMaterial(
+            renderer,
+            primitive.getMaterial(),
+            baseColor,
+          );
+          const geometry = convertGltfGeometryToEngineGeometry(primitive);
+          const partName = mesh.getName() || node.getName() || "GLTFPart";
+
+          // Dynamically create a class for the GLTF part that extends RenderableGameObject
+          const GLTFPart = class extends RenderableGameObject {
+            public name: string = partName;
+
+            constructor() {
+              super(vec3(0, 0, 0), vec3(0, 0, 0), vec3(1, 1, 1), material);
+            }
+
+            protected override getGeometry(): Geometry {
+              return geometry;
+            }
+          };
+
+          gameNode.addChild(new GLTFPart());
+        }
       }
+
+      // Recursively create children for the node
+      for (const child of node.listChildren()) {
+        gameNode.addChild(await createNode(child));
+      }
+
+      return gameNode;
+    };
+
+    // For each node in the scene, create a GltfNode and add it to the sceneNodes array
+    const sceneNodes: GltfNode[] = [];
+    for (const node of scene.listChildren()) {
+      sceneNodes.push(await createNode(node));
     }
 
     return class Gltf extends GameObject {
       public name: string = root.getName() || "GltfModel";
       constructor(position: Vec3, rotation: Vec3, scale: Vec3) {
         super(position, rotation, scale);
-        // Add the children parts to the Gltf model
-        for (const part of parts) this.addChild(part.clone());
+        // Add the scene nodes as children of this Gltf object
+        for (const node of sceneNodes) this.addChild(node.clone());
       }
     };
   };
