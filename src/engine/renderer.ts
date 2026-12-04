@@ -77,7 +77,14 @@ type RenderingDataCache = {
   /** The light buffer, and world positions and rotations. */
   lightBuffer: [Light, Vec3, Vec3][];
   /** The object buffer. */
-  objectBuffer: { obj: RenderableGameObject; worldMatrix: Mat4 }[];
+  objectBuffer: {
+    id: number;
+    pickId: number;
+    obj: RenderableGameObject;
+    worldMatrix: Mat4;
+  }[];
+  /** The map of pickable items */
+  pickBuffer: Map<number, GameObject>;
 };
 
 /**
@@ -261,12 +268,32 @@ class Renderer extends EventTarget {
     let cameraPosition: Vec3 = camera.position;
     let cameraWorldMatrix: Mat4 = camera.getModelMatrix();
     const lightBuffer: [Light, Vec3, Vec3][] = [];
-    const objectBuffer: { obj: RenderableGameObject; worldMatrix: Mat4 }[] = [];
+    const objectBuffer: {
+      id: number;
+      pickId: number;
+      obj: RenderableGameObject;
+      worldMatrix: Mat4;
+    }[] = [];
+    const pickBuffer: Map<number, GameObject> = new Map();
 
-    const workQueue = [{ obj: scene, worldMatrix: mat4(), shouldRender: true }];
+    const workQueue: {
+      pickId: number | undefined;
+      obj: GameObject;
+      worldMatrix: Mat4;
+      shouldRender: boolean;
+    }[] = [
+      {
+        pickId: undefined,
+        obj: scene,
+        worldMatrix: mat4(),
+        shouldRender: true,
+      },
+    ];
+    let objectIDCounter = 1; // Starts at 1 because 0 is reserved for "no object" in the picking pass
     while (workQueue.length > 0) {
       // Pull the item off the work queue and compute its world matrix
       const {
+        pickId: inheritedPickId,
         obj,
         worldMatrix,
         shouldRender: parentShouldRender,
@@ -303,13 +330,30 @@ class Renderer extends EventTarget {
         ]);
       }
       const shouldRender = parentShouldRender && obj.shouldRender(this);
+
       // If the object is render add it to the render queue
-      if (obj instanceof RenderableGameObject && shouldRender)
-        objectBuffer.push({ obj, worldMatrix });
+      const currentId = ++objectIDCounter;
+      const currentPickId = obj.isPickable ? currentId : inheritedPickId;
+      if (obj.isPickable) pickBuffer.set(currentId, obj);
+
+      if (obj instanceof RenderableGameObject && shouldRender) {
+        const renderPickId = currentPickId ?? currentId;
+
+        // Preserve hits on non-pickable renderables when there is no pickable ancestor.
+        if (currentPickId === undefined) pickBuffer.set(currentId, obj);
+
+        objectBuffer.push({
+          id: currentId,
+          pickId: renderPickId,
+          obj,
+          worldMatrix,
+        });
+      }
 
       // Add the object's children to the work queue
       for (const child of obj.children) {
         workQueue.push({
+          pickId: currentPickId,
           obj: child,
           worldMatrix: childWorldMatrix,
           shouldRender,
@@ -322,7 +366,8 @@ class Renderer extends EventTarget {
     const projectionMatrix: Mat4 = camera.getProjectionMatrix();
     const viewProjectionMatrix: Mat4 = mult(projectionMatrix, viewMatrix);
 
-    // TODO: Sort the render queue based on depth from the camera
+    // TODO: Sort the render queue based on depth from the camera (for transparency and performance)
+    // TODO: Cull objects that are outside the camera's frustum (for performance)
 
     // Return our collected data for rendering
     return {
@@ -330,6 +375,7 @@ class Renderer extends EventTarget {
       viewProjectionMatrix,
       lightBuffer,
       objectBuffer,
+      pickBuffer,
     };
   }
 
@@ -429,7 +475,7 @@ class Renderer extends EventTarget {
 
     // Render the objects in the render queue
     for (let i = 0; i < snapshot.objectBuffer.length; i++) {
-      const { obj, worldMatrix } = snapshot.objectBuffer[i];
+      const { id, pickId, obj, worldMatrix } = snapshot.objectBuffer[i];
       obj.pickingPass(
         {
           webgpu: context,
@@ -441,7 +487,7 @@ class Renderer extends EventTarget {
           lights: [],
           textureStore: this.textureStore,
         },
-        i + 1, // Object IDs start at 1, 0 is reserved for "no object"
+        pickId, // Object IDs start at 1, 0 is reserved for "no object"
       );
     }
 
@@ -498,8 +544,9 @@ class Renderer extends EventTarget {
       // Map the read buffer and read the object ID from it
       await readBuffer.mapAsync(GPUMapMode.READ);
       const id = new Uint32Array(readBuffer.getMappedRange())[0];
-      // Return the object corresponding to the ID, or null if the ID is 0 (no object)
-      return id === 0 ? null : (snapshot.objectBuffer[id - 1]?.obj ?? null);
+      if (id === 0) return null; // If the ID is 0, there is no object at this pixel
+      // Check the picking map for the object with this ID and return it, or null if it doesn't exist
+      return snapshot.pickBuffer.get(id) ?? null;
     } finally {
       // Unmap and destroy the read buffer to free up resources
       if (readBuffer.mapState === "mapped") readBuffer.unmap();

@@ -21,6 +21,8 @@ class GameObject {
   public readonly children: GameObject[] = [];
   /** The behaviors of the game object. */
   public readonly behaviors: Behavior[] = [];
+  /** Weather or not the game object is pickable. */
+  public isPickable: boolean = false;
 
   /** Creates a new game object. */
   constructor(position: Vec3, rotation: Vec3, scale: Vec3) {

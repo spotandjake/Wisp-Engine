@@ -21,7 +21,7 @@ import getGLTFLoader from "./engine/primitives/gltf";
 // Behaviors
 import PlayerController from "./behaviors/playerController";
 import SliderBehavior from "./behaviors/sliderBehavior";
-import ToggleBehavior from "./behaviors/toggleBehavior";
+import PickableBehavior from "./behaviors/pickableBehavior";
 // Models
 import World from "./engine/primitives/world";
 import Camera from "./engine/primitives/camera";
@@ -55,13 +55,11 @@ try {
 }
 
 // Re-usable behavior setup
-const pickableBehaviorName = "Pickable" as const;
 const itemSliderBehavior = (gameObject: GameObject) =>
   new SliderBehavior(gameObject, itemPositions, itemRotations, itemScales);
 const newPickableBehavior = (gameObject: GameObject) =>
-  new ToggleBehavior(
+  new PickableBehavior(
     itemSliderBehavior(gameObject),
-    pickableBehaviorName,
     false,
   );
 
@@ -130,6 +128,8 @@ world.addChild(bed);
 
 // Add our car
 const car = new Car(vec3(40, 3.5, 0), vec3(0, 0, 0), vec3(0.05));
+car.isPickable = true;
+car.addBehavior(newPickableBehavior(car));
 world.addChild(car);
 
 // Add the sun
@@ -177,7 +177,8 @@ for (const config of lightConfigs) {
   light.addChild(lightBulb);
 
   // Make the light bulb pickable
-  lightBulb.children[0].addBehavior(newPickableBehavior(light));
+  light.isPickable = true;
+  light.addBehavior(newPickableBehavior(light));
 
   // Add the light to the world
   world.addChild(light);
@@ -207,6 +208,7 @@ for (const item of items) {
   );
 
   // Create the specific behavior for the item
+  itemObject.isPickable = true;
   itemObject.addBehavior(newPickableBehavior(itemObject));
 
   // Add the item to the world
@@ -224,22 +226,26 @@ const setPickable = (
 ): boolean => {
   if (gameObject === null) return false;
 
-  // Set the toggle behavior
-  let isPickable = false;
+  // Set the pickable state of the object and its behaviors
   for (const behavior of gameObject.behaviors) {
-    if (
-      behavior instanceof ToggleBehavior &&
-      behavior.name === pickableBehaviorName
-    ) {
+    if (behavior instanceof PickableBehavior) {
       behavior.isEnabled = isEnabled;
-      isPickable = true;
     }
   }
 
-  if (isPickable && gameObject instanceof RenderableGameObject)
-    gameObject.isHighlighted = isEnabled;
+  // Highlight the object if it is a renderable game object, otherwise check its children
+  if (gameObject.isPickable) {
+    const workQueue = [gameObject];
+    while (workQueue.length > 0) {
+      const currentObject = workQueue.pop()!;
+      if (currentObject instanceof RenderableGameObject) {
+        currentObject.isHighlighted = isEnabled;
+      }
+      workQueue.push(...currentObject.children);
+    }
+  }
 
-  return isPickable;
+  return gameObject.isPickable;
 };
 // Setup our picking
 toggleItemSliders(false);
@@ -247,6 +253,7 @@ let previouslyPickedObject: GameObject | null = null;
 canvas.addEventListener("click", async (event: MouseEvent) => {
   try {
     const pickedObject = await renderer.pick(event.clientX, event.clientY);
+    console.log(pickedObject);
     // Clear the old object
     setPickable(previouslyPickedObject, false);
     previouslyPickedObject = null;
