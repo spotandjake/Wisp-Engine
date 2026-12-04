@@ -119,7 +119,7 @@ const flashLight = new Light(
   vec3(0, 0, 0),
   vec3(0, 0, 0),
   LightType.Point,
-  0.015,
+  1.0,
   100.0,
   vec4(1, 1, 1, 1),
 );

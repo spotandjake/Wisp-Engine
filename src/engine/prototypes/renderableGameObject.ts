@@ -9,7 +9,7 @@ import type { PassRendererContext, RendererContext } from "../renderer";
 import type { Geometry } from "../geometry";
 import Material from "./material";
 
-import { normalMatrix, mult } from "mv-redux";
+import { normalMatrix, mult, vec3 } from "mv-redux";
 import { EmptyGeometryError } from "../internal/errors";
 import {
   makeShaderDataDefinitions,
@@ -43,8 +43,8 @@ type ShaderCache = {
 
 // Memoized lazy shader and definition initialization, so we can share across objects
 let shaderCache: ShaderCache | undefined = undefined;
-const attributeCache: Map<Geometry, [GPUDevice, BuffersAndAttributes]> =
-  new Map();
+const attributeCache: WeakMap<Geometry, [GPUDevice, BuffersAndAttributes]> =
+  new WeakMap();
 const getShaderModuleAndDefs = (
   device: GPUDevice,
   geometry: Geometry,
@@ -101,7 +101,7 @@ const getShaderModuleAndDefs = (
 
 type PipelineCache = {
   // The cache is keyed off the device, so we can reset it if the device changes.
-  device: GPUDevice;
+  device: WeakRef<GPUDevice>;
   // The cached data itself
   pipeline: GPURenderPipeline;
   // The cached bind group layouts for the pipeline
@@ -114,6 +114,11 @@ class RenderableGameObject extends GameObject {
   private normalRenderPipelineCache?: PipelineCache = undefined;
   private transparentRenderPipelineCache?: PipelineCache = undefined;
   private pickingPipelineCache?: PipelineCache = undefined;
+  private boundingBoxCache?: {
+    geometry: WeakRef<Geometry>;
+    min: Vec3;
+    max: Vec3;
+  } = undefined;
   /** Weather or not this element should be highlighted */
   public isHighlighted: boolean = false;
 
@@ -133,6 +138,51 @@ class RenderableGameObject extends GameObject {
   protected getGeometry(): Geometry {
     // Sadly because we are using a prototype class we cannot abstract the method, so we just make it clear that this method must be implemented by subclasses.
     throw new EmptyGeometryError("Method not implemented.");
+  }
+
+  public getBoundingBox(): { min: Vec3; max: Vec3 } {
+    // Check the cache
+    if (
+      this.boundingBoxCache !== undefined &&
+      this.boundingBoxCache.geometry.deref() !== undefined
+    ) {
+      return { min: this.boundingBoxCache.min, max: this.boundingBoxCache.max };
+    }
+
+    // Compute the bounding box as the corners of the geometry's positions
+    const geometry = this.getGeometry();
+    const positions = geometry.positions;
+    // If there are no positions, who cares if we cull or not, just return a zero sized bounding box
+    if (positions.length === 0)
+      return { min: vec3(0, 0, 0), max: vec3(0, 0, 0) };
+
+    // Compute the min and max corners of the bounding box
+    const min = vec3(positions[0], positions[1], positions[2]);
+    const max = vec3(positions[0], positions[1], positions[2]);
+    for (let i = 3; i < positions.length; i += 3) {
+      // Extract the x, y, z components of the position (assumes positions is an array of triangles)
+      const x = positions[i];
+      const y = positions[i + 1];
+      const z = positions[i + 2];
+
+      // If a component is less than the current min, update the min. If it is greater than the current max, update the max.
+      if (x < min.x) min.x = x;
+      if (y < min.y) min.y = y;
+      if (z < min.z) min.z = z;
+
+      if (x > max.x) max.x = x;
+      if (y > max.y) max.y = y;
+      if (z > max.z) max.z = z;
+    }
+
+    // Cache the result
+    this.boundingBoxCache = {
+      // NOTE: WeakRef is used here to avoid hanging onto the geometry object, once it's no longer needed, it can be garbage collected.
+      geometry: new WeakRef(geometry),
+      min,
+      max,
+    };
+    return { min, max };
   }
 
   // Internal rendering helpers
@@ -170,7 +220,7 @@ class RenderableGameObject extends GameObject {
     webgpu: RendererContext,
     attributes: BuffersAndAttributes,
   ): PipelineCache {
-    // Otherwise, we need to create a new cache
+    // Construct our pipeline
     const fragmentDesc: GPUFragmentState = {
       module: shaderCache.shaderModule,
       // The entry point for the fragment shader in the shader code.
@@ -233,7 +283,7 @@ class RenderableGameObject extends GameObject {
       },
     });
 
-    return { device: webgpu.device, pipeline, groupLayouts };
+    return { device: new WeakRef(webgpu.device), pipeline, groupLayouts };
   }
   private getNormalRenderPipelineCache(
     shaderCache: ShaderCache,
@@ -243,7 +293,7 @@ class RenderableGameObject extends GameObject {
     // Check if the render pipeline cache is valid for the current device, if not reset it
     if (
       this.normalRenderPipelineCache !== undefined &&
-      this.normalRenderPipelineCache.device !== webgpu.device
+      this.normalRenderPipelineCache.device.deref() !== webgpu.device
     )
       this.normalRenderPipelineCache = undefined;
 
@@ -269,7 +319,7 @@ class RenderableGameObject extends GameObject {
     // Check if the render pipeline cache is valid for the current device, if not reset it
     if (
       this.transparentRenderPipelineCache !== undefined &&
-      this.transparentRenderPipelineCache.device !== webgpu.device
+      this.transparentRenderPipelineCache.device.deref() !== webgpu.device
     )
       this.transparentRenderPipelineCache = undefined;
 
@@ -302,12 +352,11 @@ class RenderableGameObject extends GameObject {
     pass,
     viewProjectionMatrix,
     cameraPosition,
-    worldMatrix,
+    modelMatrix,
     sceneAmbient,
     lights,
     textureStore,
   }: PassRendererContext): void {
-    const modelMatrix = mult(worldMatrix, this.getModelMatrix());
     // Get the geometry
     const geometry = this.getGeometry();
     const vertexCount = geometry.positions.length / 3;
@@ -385,14 +434,13 @@ class RenderableGameObject extends GameObject {
       pass,
       viewProjectionMatrix,
       cameraPosition,
-      worldMatrix,
+      modelMatrix,
       sceneAmbient,
       lights,
       textureStore,
     }: PassRendererContext,
     objectID: number,
   ): void {
-    const modelMatrix = mult(worldMatrix, this.getModelMatrix());
     // Get the geometry
     const geometry = this.getGeometry();
     const vertexCount = geometry.positions.length / 3;
@@ -407,7 +455,7 @@ class RenderableGameObject extends GameObject {
     // Check if the picking pipeline cache is valid for the current device, if not reset it
     if (
       this.pickingPipelineCache !== undefined &&
-      this.pickingPipelineCache.device !== webgpu.device
+      this.pickingPipelineCache.device.deref() !== webgpu.device
     )
       this.pickingPipelineCache = undefined;
 
@@ -457,7 +505,7 @@ class RenderableGameObject extends GameObject {
       });
 
       this.pickingPipelineCache = {
-        device: webgpu.device,
+        device: new WeakRef(webgpu.device),
         pipeline,
         groupLayouts,
       };
