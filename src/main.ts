@@ -58,10 +58,7 @@ try {
 const itemSliderBehavior = (gameObject: GameObject) =>
   new SliderBehavior(gameObject, itemPositions, itemRotations, itemScales);
 const newPickableBehavior = (gameObject: GameObject) =>
-  new PickableBehavior(
-    itemSliderBehavior(gameObject),
-    false,
-  );
+  new PickableBehavior(itemSliderBehavior(gameObject), false);
 
 // Get soundeffects
 // https://pixabay.com/sound-effects/technology-low-ui-error-buzz-608634/
@@ -253,7 +250,6 @@ let previouslyPickedObject: GameObject | null = null;
 canvas.addEventListener("click", async (event: MouseEvent) => {
   try {
     const pickedObject = await renderer.pick(event.clientX, event.clientY);
-    console.log(pickedObject);
     // Clear the old object
     setPickable(previouslyPickedObject, false);
     previouslyPickedObject = null;
