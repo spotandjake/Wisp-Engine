@@ -264,7 +264,7 @@ class Renderer extends EventTarget {
   ): RenderingDataCache {
     // Traverse the scene collecting the items
     // NOTE: We use an iterative work queue approach here to collect scene objects before rendering.
-    // This allows us todo a lot, such as numbering objects, and finding the camera position in world space.
+    // This allows us to do a lot, such as numbering objects, and finding the camera position in world space.
     let cameraPosition: Vec3 = camera.position;
     let cameraWorldMatrix: Mat4 = camera.getModelMatrix();
     const lightBuffer: [Light, Vec3, Vec3][] = [];

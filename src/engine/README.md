@@ -27,6 +27,7 @@ As mentioned earlier, a `GameObject` is the basic building block of a scene. Eac
 - `scale: Vec3`
 - `children: GameObject[]`
 - `behaviors: Behavior[]`
+- `isPickable: Boolean`
 
 A game object serves two purposes: it can act as a parent to other objects, defining their coordinate space, or represent an actual object within the scene.
 
@@ -49,6 +50,8 @@ Materials define how an object should appear when rendered. They describe surfac
 Textures provide additional surface detail by mapping image data onto an object's geometry using UV coordinates. Materials can optionally reference textures, allowing them to be combined with base colors and other material properties.
 
 Textures are completely optional, allowing objects to use simple vertex colors when additional detail isn't needed, additionally both vertex coloring and textures can be applied to get more varied effects (such as per vertex tinting).
+
+We also support picking on gameObjects as long as they have a renderable objet we can pick.
 
 ### Prototypes
 
