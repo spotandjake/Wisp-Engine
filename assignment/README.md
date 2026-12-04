@@ -1,111 +1,83 @@
-# Assignment
+# Theory
 
-The main goal of this project was for my COIS-4480 assignment below are the parts of that assignment separate from the rendering itself, I also put together a list of how i'm fulfilling each requirement to make it a bit more clear as some of my abstractions abstract over the requirements.
+# Question 1: Frame-by-frame teardown — Screen Space Reflections (DOOM 2016)
 
-## Theory
+While looking through the games featured on Adrian Courrèges' blog, I found **Doom (2016)** to be the most interesting, particularly because I think it's a good example of what good rendering tricks can achieve, for a game that came out 10 years ago the graphics are still rather impressive and hold up remarkably well. While there were several techniques that caught my attention, the one I found most interesting was actually the simpler screen space reflections (SSR).
 
-### Question 1: Modern graphics & GPU computing
+The reason this caught my attention is because while SSR has been around for a long time, reflections themselves are notoriously difficult to implement convincingly, largely because they introduce many of the same challenges as rendering the scene itself.
 
-GPU based computing is often implemented through compute shaders, as opposed to traditional vertex and fragment shaders. The primary difference is that vertex and fragment shaders are organized around the geometry and rendering pipeline of a scene, whereas compute shaders can be dispatched and organized in various ways depending on the developer's requirements. Programming on the GPU requires care and a good understanding of the hardware's strengths and limitations. Compared to CPUs, which excel at executing arbitrary sequential operations, individual GPU cores are generally simpler and more specialized. However, modern GPUs can contain thousands of these cores, allowing them to execute massively parallel workloads (Satish 1).
+## What are Screen Space Reflections?
 
-Just because a task can be parallelized, however, does not necessarily mean it will translate directly to the GPU. There are other limitations to consider. For instance, GPUs generally do not provide the same conventional dynamic heap allocation model that developers are accustomed to on CPUs. As a result, memory often needs to be allocated ahead of time, and even something like sorting a list of objects can require approaching the problem in a fundamentally different way (Satish 1).
+Screen Space Reflections (SSR) is a rendering technique that makes use of information already available in the current frame to approximate reflections. Rather than rendering the scene again from the perspective of a reflective surface or fully committing to raytracing, SSR uses existing screen-space data to determine what should appear in the reflection.
 
-The specific problem with transferring data back and forth between the CPU and GPU isn't necessarily the size of the data. When we're talking about something like a transformation matrix, the amount of data is relatively small by modern standards. Even a few hundred matrices represent a negligible amount of data. However, it's worth noting that GPUs often have less available memory than system RAM, so memory usage is still an important consideration. The larger issue is the overhead associated with transferring data and synchronizing the CPU and GPU to prevent race conditions. I wouldn't necessarily argue that transferring data back and forth is inherently bad. Rather, an operation that is mechanically faster on either the CPU or GPU doesn't necessarily translate to better overall performance once you account for the associated overhead, because inter device communication is expensive (Satish 3). Consequently, it makes sense to not only minimize unnecessary data transfers but also structure an application to communicate between the CPU and GPU at favourable points in its execution.
+## Implementation in DOOM (2016)
 
-Modern hardware and software have attempted to address some of these limitations. For instance, unified memory architectures, such as those found in the PlayStation 5 and Apple Silicon, eliminate the need to explicitly copy data between separate physical memory pools. However, synchronization overhead still exists, and failing to properly coordinate access can still introduce race conditions. Another interesting development is compiler infrastructure such as MLIR, which provides abstractions for representing and transforming programs into more parallel forms (Lattner 11). Frameworks built on top of such infrastructure can help automate some of the decisions involved in parallelization and determining whether workloads should be offloaded to the GPU.
+While SSR can actually be implemented using several approaches each with their own tradeoffs, Doom uses a relatively common and straightforward technique. It relies on information already generated during rendering specifically the `depth map`, `normal map`, and `specular map`, alongside the previously rendered frame (before tone-mapping and post processing).
 
-#### Citations
+The way I like to think about this is that the depth map provides an approximation of the visible 3D scene, while the normal map describes the orientation of the surfaces in the depth map. Using this information the shader can reconstruct surface positions and trace reflection rays through an approximation of the scene, to determine approximately where they intersect other visible geometry. The specular map can then be used to determine the strength and smoothness of the reflections, wile the previous frame provides color information for the reflected surfaces themselves (The reason we remove the tone-mapping/post-processing is because that runs on top of the reflected surface).
 
-> Markdown has bad hanging indent support.
+In practice, this produces convincing results at relatively low cost. However, it also introduces a distinctive limitation: reflections only work with geometry that is visible on screen. When a reflected object moves outside the viewport or becomes occluded, it can disappear from the reflection entirely.
 
-1 Designing Efﬁcient Sorting Algorithms for Manycore Gpus Nadathur Satish,
+DOOM addresses this by combining SSRs with static cubemap reflections. These cubemaps, provide precomputed environmental information. When an SSR result is unavailable, the renderer falls back to these static reflections, producing a more consistent result, that is good enough to trick people in a lot of cases especially a fast paced fps shooter where the user isn't stopping to stare directly at the reflections.
 
-&emsp; mgarland.org/files/papers/gpusort-ipdps09.pdf. Accessed 14 Nov. 2026.
+## Modern Approaches
 
-MLIR: Scaling Compiler Infrastructure for Domain Speciﬁc Computation,
+In my research, I found that improvements to reflection rendering generally fall into two interesting areas. The first is hardware ray tracing, which can trace reflections against actual scene geometry rather than relying exclusively on screen space information. This avoids many of SSR's limitations, although it introduces additional computational and implementation costs. The second is improving SSR itself through more efficient traversal and sampling techniques.
 
-&emsp; storage.googleapis.com/gweb-research2023-media/pubtools/5945.pdf. Accessed 14 Nov. 2026.
+### Improving Screen-Space Ray Tracing
 
-### Question 2: Cameras for virtual reality
+At the heart of SSR is ray marching against the depth buffer. There are several ways to improve this process, particularly when it comes to finding intersections efficiently.
 
-While researching this topic, I found three techniques that I thought were particularly interesting. The main thing all of these techniques have in common is that rather than just looking at the small overlap in between the eyes, they take advantage of the shared scene and rendering properties between the two viewpoints (most data is shared).
+![Ray Marching](ray_marching.png)
 
-One of the most aggressive techniques I ended up coming across is called **Image Reprojection**. The simple premise is that rather than rendering the scene twice (once per eye), we can render it once for one eye and then derive the second image from the first (Kimball 1). The reason that this works is because when we render a frame we get both a simple colored image and a depth buffer. Instead of treating the result as a simple 2D image, we can interpret the depth buffer as a representation of the scene's 3D geometry and use it to reproject pixels from one viewpoint to another while reusing color information from the color buffer.
+> Image by `Teadrinker` from [Wikipedia](https://en.wikipedia.org/wiki/Ray_marching#/media/File:Visualization_of_SDF_ray_marching_algorithm.png).
 
-The main advantage of this optimization is that because we are no longer processing the entire a second time, the reprojection can be performed in time proportional to the size of the image rather than the complexity of the scene. This is particularly beneficial for more complex scenes where avoiding the repeated geometry and shading calculations outweighs the costs of relatively simple reprojection. However the main drawback of this approach is that because the second eye has a different position it can see information in the scene that may not be in the original image. The solution to this problem in the original paper was to leave these as reconstruction errors, however other techniques can be used to attempt to address this by reprocessing the small portions of the scene where information is missing.
+One approach is improving the ray traversal itself. Instead of using basic linear ray marching, where we advance along a ray in small increments and repeatedly compare its depth against the depth buffer which is only as accurate as our step size (and a smaller step size increases cost), we can use techniques such as binary search refinement or perspective correct DDA traversal. Binary search refinement starts with a coarse ray march and, once an intersection is found, repeatedly subdivides the interval between the last two positions to find a more accurate intersection. DDA traversal takes a different approach, stepping through contiguous screen pixels while using perspective correct interpolation to determine the ray's depth. This avoids unnecessary samples and reduces the likelihood of skipping over geometry.
 
-The second approach I found is **Multiview Rendering**, this is a hardware supported technique developer by NVIDIA around 2019. When considering how much work goes into rendering a scene, much of it involves processing geometry and working in world space. These operations are generally independent of the viewpoint until we convert to clip space. This is where multiview rendering comes in. Rather than repeeating the entire shader pipeline for each viewpoint, we can share most of the geometry and calculations and apply seperate camera transformations for each eye (Bhonde).
+Another interesting technique is hierarchical Z-buffer tracing (Hi-Z). Rather than testing every position against the full-resolution depth buffer, we construct a hierarchy of depth buffers at progressively lower resolutions. This allows the algorithm to test larger screen-space regions at once and skip regions that cannot contain an intersection. When a potential intersection is found, it can descend into finer levels of the hierarchy to resolve it more accurately. This can significantly reduce the number of depth-buffer samples required, and is akin to common collision techniques such as quad tree subdivision.
 
-Like the previous approach, this technique can be particularly effective in scenes with many objects, as it reduces the amount of repeated processing. Unlike image reprojection, overlapping geometry is not a concern because we preserve the underlying geometry and independently project it for each camera. The downside is that this approach requires hardware support and additional shader considerations to handle multiple views.
+Finally, stochastic SSR offers another approach, particularly for rough surfaces. Instead of tracing only the ideal reflection direction, it samples multiple directions distributed around it according to the surface's reflection properties. This better approximates the appearance of rough, glossy materials, where reflections are spread across a range of directions rather than concentrated in a single direction. The resulting samples can then be accumulated over multiple frames to improve image quality.
 
-The third approach I found is also from NVIDIA and is called **Single Pass Stereo Rendering**. The basic premise is that a considerable amount of rendering overhead can come from submitting draw calls and transferring data to the GPU. With single pass stereo rendering, rather than submitting the same geometry and draw calls independently for each eye, we submit them once and instruct the GPU to render both viewpoints (Cebenoyan 33).
+## References
 
-The benefit of this approach is that it is relatively straightforward and reduces CPU side submission overhead. However, unlike more aggressive techniques such as image reprojection and hardware-assisted multiview rendering, it does not necessarily eliminate duplicated GPU processing. The geometry still needs to be rendered from both viewpoints, and view-dependent shader operations must still be performed separately. As a result, its performance benefits are more dependent on how much of the rendering workload comes from draw-call and submission overhead.
+> Markdown doesn't have great support for hanging indents
 
-#### Stereo Rendering
+- A. Courrèges, “DOOM (2016) - Graphics Study - Adrian Courrèges,” Adrian Courrèges, Sept. 09, 2016. https://www.adriancourreges.com/blog/2016/09/09/doom-2016-graphics-study/.
+- Morgan McGuire and Michael Mara, Efficient GPU Screen-Space Ray Tracing, Journal of Computer Graphics Techniques (JCGT), vol. 3, no. 4, 73-85, 2014. https://www.mybib.com/tools/ieee-citation-generator
 
-Here is an image from NIVIDA that shows how the process works.
+## Question 2: Apple CMF 2026
 
-![Stereo Rendering](stereo.png)
+### What is a CMF?
 
-Source: https://developer.nvidia.com/vrworks/graphics/singlepassstereo
+A Color Matching Function (CMF) is essentially a set of mathematical functions that model how the human eye perceives different wavelengths of visible light. These functions are primarily used alongside a spectrometer to measure the light emitted by a display and translate it into color values that approximate human perception, helping ensure consistency and accuracy.
 
-#### Traditional Rendering
+CMFs are particularly important for display manufacturers and professionals who rely on accurate color reproduction, such as film producers, video editors, graphic designers and game designers. They help ensure that colors are represented consistently across different calibrated displays. For example, two screens might produce slightly different shades of white despite being calibrated to the same standard. A good CMF provides a model for understanding and minimizing these differences, helping ensure that measured colors more closely match what we actually perceive.
 
-And here is how traditional rendering works for comparison
+This is especially important for professionals working with color-sensitive content. For example, a video editor working on an improperly calibrated monitor might mistake an off-white background for pure white because their display is inaccurately reproducing the color. When that content is viewed on another display, the difference becomes apparent. A more accurate CMF helps reduce these inconsistencies when measuring and calibrating displays.
 
-![Traditional Rendering](traditional.png)
+### Why replace CIE 1931?
 
-Source: https://developer.nvidia.com/vrworks/graphics/singlepassstereo
+CMFs are inherently approximations because human vision varies significantly between individuals. However, the goal is to produce a model that represents average human color perception as accurately as possible.
 
-#### Citations
+This is one of the reasons Apple is working to improve upon CIE 1931, the color matching functions that have been widely used since 1931. At the time, display and lighting technologies were considerably different from what we have today. Modern displays particularly LED, QLED and OLED technologies, can produce much narrower bands of light than older display technologies. This exposes limitations in how accurately CIE 1931 models human perception of these light sources.
 
-Cem Cebenoyan Edward Liu Daniel Price Accelerating Your VR Games with Vrworks 1,
+One consequence is that two displays can be calibrated to produce identical measured color values but still appear different to the human eye. This is particularly noticeable with white and other neutral color, which can appear to have slightly different tints between displays.
 
-&emsp; developer.download.nvidia.com/assets/gameworks/downloads/regular/GDC17/VRWorks_GDC17_FINAL.pdf. Accessed 14 Nov. 2026.
+### What does Apple CMF 2026 change?
 
-Kimball, J., et al. “Dynamic IBR techniques for fixed cost stereoscopic support.”
+Apple CMF 2026 aims to address these limitations by introducing updated mathematical functions that better account for the physiological characteristics of human vision when observing modern, narrowband light sources.
 
-&emsp; IEEE Virtual Reality Conference (VR 2006), pp. 297–300, https://doi.org/10.1109/vr.2006.54.
+Although I couldn't find specific details about Apple's implementation, I imagine modern computing plays a role in making more sophisticated models of human color perception and the human eye possible. However, I haven't found evidence that Apple specifically uses advanced light-interaction simulations, so I wouldn't present that as a confirmed part of its approach.
 
-“Turing Multi-View Rendering in VRWorks.” NVIDIA Technical Blog, 21 Aug. 2022, developer.nvidia.com/blog/?p=12041.
+Rather than relying entirely on the CIE 1931 model, Apple uses an updated representation of how we perceive these light sources. This allows display measurements and calibration targets to better reflect how colors actually appear to people, improving consistency between displays that use different technologies.
 
-## Programming Requirements
+Apple is also working with the International Commission on Illumination (CIE) to establish this as a potential industry-wide standard. Ultimately, the goal is to make color reproduction more consistent across modern displays, ensuring that what we see is closer to what was originally intended.
 
-- [x] Define your scene using a tree structure.
-  - This is achieved by `../src/engine/prototypes/gameObject.ts`
-- [x] Update and render your scene by traversing the tree; drawing a node in the tree should also draw all of its children.
-  - This is achieved by `../src/engine/renderer.ts`
-- [x] Grouped/nested objects should move together; (e.g., a character model's hands would move along with their arms, which would move along with their torso, and so on. )
-  - This is achieved by the combined operations in `../src/engine/renderer.ts`, `../src/engine/prototypes/gameObject.ts` & `../src/engine/prototypes/renderableGameObject.ts`
-- [x] Have at least one “grandchild” in your scene: an object whose overall position is based on two or more ancestors.
-  - I have many but a simple one is the `playerFlashlight` in `../src/main.ts`
-- [x] Have at least one set of “siblings” in your scene graph: two or more objects with the same parent, but whose transformations do not affect each other. Worded another way, have at least one node in your scene graph with more than one child node.
-  - I have this in a few places but one of the main ones is `World` in `../src/engine/primitives/world.ts`
-- [x] Have at least one node in your scene graph with three or more children attached to it.
-  - I have this in a few places but one of the main ones is `World` in `../src/engine/primitives/world.ts`
-  - You can also check the `Player` in `../src/objects/player.ts`
-- [x] Make cameras into their own sub-class of your base scene object class.
-  - This is achieved in `../src/engine/primitives/camera.ts`
-  - Camera extraction is done in the `Renderer` in `../src/engine/renderer.ts`
-- [x] Have at least two cameras in your scene graph. One of them must be a child of some other object in the scene graph so it stays attached as the object moves around.
-  - I have multiple cameras they can be found in `../src/main.ts`
-  - I have a nested camera in `../src/objects/player.ts`
-  - This is also technically achieved by the world.
-- [x] Cameras should have properties for field of view, near clipping plane distance, far clipping plane distance, and aspect ratio.
-  - This is implemented in `../src/engine/primitives/camera.ts`
-- [x] Cameras should have methods or getters that return their view and projection matrices.
-  - I've done this a bit differently then stated but it achieves the same goals, the `inverse` of the model matrix is used for the `viewMatrix` in the `Renderer` and we compute the perspective matrix in the `Camera` itself.
-- [x] Use a button or dropdown to switch between the cameras in your scene (of which there should be at least two; see above).
-  - This is implemented in `../src/main.ts` near the bottom
-- [x] Allow for one of your cameras to be positioned and oriented in the scene using xx, yy, and zz sliders.
-  - This is implemented in `../src/main.ts` as a behavior, the behavior itself is in `../src/behaviors/sliderBehavior.ts`
-- [x] Allow for some of your objects to be transformed using sliders or other inputs. Make sure to cover all three dimensions of position, rotation, and scale between all your controllable objects.
-  - I set this up in `../src/main.ts`, however the actual behavior is composed with `../src/behavior/selectionBehavior.ts` and `../src/behavior/sliderBehavior.ts`
-- [x] Ensure that at least one of your controllable objects has a child, to show that its transformation affects all of its children.
-  - I set this up in `../src/main.ts`
-- [x] Draw/position your objects by passing model, view, and projection matrices to the shader (as opposed to generating them in the shader from individual properties).
-  - I pre-multiply the view and projection matrices in the renderer for less data passing.
-  - The model matrix is computed in `../src/engine/prototypes/gameObject.ts`
-- [x] Like the first assignment, you should take advantage of composition, inheritance, or some other abstraction to simplify your code and avoid repetition.
-- [x] Also like the first assignment, you should keep your code organized by making use of JavaScript/TypeScript modules (separate files with imports and exports in them).
+While this may not directly affect the average consumer very much (most people don't own calibrated displays or even notice minor color tints), it can improve factory display calibration and help preserve creative intent. This matters not only for content being produced today, but also for future generations viewing that content on newer display technologies.
+
+### Citations
+
+> Markdown doesn't have great support for hanging indents
+
+- literal: Apple Inc, “Display Color Calibration With Apple CMF 2026 Technology Overview,” Technical report, Sept. 2026. Available: https://www.apple.com/iphone/pdf/Display_Color_Calibration_with_Apple_CMF_Tech_Overview_SEPT_2026.pdf
+- Labs Web Team, “Apple CMF 2026 and Studio Display XDR Test Results | LTT Labs,” LTT Labs. https://www.lttlabs.com/articles/2026/04/11/apple-studio-display-xdr-display-testing-results.
