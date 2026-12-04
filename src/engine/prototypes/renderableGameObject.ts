@@ -241,7 +241,7 @@ class RenderableGameObject extends GameObject {
         primitive: {
           topology: "triangle-list",
           frontFace: "ccw",
-          cullMode: "back",
+          cullMode: "none",
         },
       });
 
