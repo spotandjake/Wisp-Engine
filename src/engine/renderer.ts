@@ -23,6 +23,7 @@ export type RendererContext = {
 
 /** The context for a render pass. */
 export type PassRendererContext = {
+  /** The main renderer context. */
   webgpu: RendererContext;
   /** The current render pass encoder. */
   pass: GPURenderPassEncoder;
@@ -32,12 +33,14 @@ export type PassRendererContext = {
   cameraPosition: Vec3;
   /** World matrix for the current render pass. */
   worldMatrix: Mat4;
+  /** Model matrix for the current render pass. */
+  modelMatrix: Mat4;
   /** The ambient light color for the current render pass. */
   sceneAmbient: Vec3;
   /** The light buffer for the current render pass. */
   lights: [Light, Vec3, Vec3][];
   /** The texture store for the current render pass. */
-  textureStore: Map<TextureReference, GPUTexture>;
+  textureStore: WeakMap<TextureReference, GPUTexture>;
 };
 /** The internal context for the renderer. */
 type InternalRendererContext =
@@ -68,6 +71,15 @@ export class RendererTestEvent extends Event {
 
 export type TextureReference = Symbol;
 
+/** The type for an item in the object buffer. */
+type ObjectBufferItem = {
+  id: number;
+  pickId: number;
+  obj: RenderableGameObject;
+  worldMatrix: Mat4;
+  modelMatrix: Mat4;
+  distanceSquared: number;
+};
 /** Rendering data cache. */
 type RenderingDataCache = {
   /** The camera position in world space */
@@ -77,15 +89,19 @@ type RenderingDataCache = {
   /** The light buffer, and world positions and rotations. */
   lightBuffer: [Light, Vec3, Vec3][];
   /** The object buffer. */
-  objectBuffer: {
-    id: number;
-    pickId: number;
-    obj: RenderableGameObject;
-    worldMatrix: Mat4;
-  }[];
+  objectBuffer: ObjectBufferItem[];
   /** The map of pickable items */
   pickBuffer: Map<number, GameObject>;
 };
+
+const CLIP_PLANES = [
+  [1, 0, 0, 1], // left:   x + w >= 0
+  [-1, 0, 0, 1], // right:  w - x >= 0
+  [0, 1, 0, 1], // bottom: y + w >= 0
+  [0, -1, 0, 1], // top:    w - y >= 0
+  [0, 0, 1, 0], // near:   z >= 0
+  [0, 0, -1, 1], // far:    w - z >= 0
+] as const;
 
 /**
  * The main WebGPU renderer class.
@@ -108,7 +124,7 @@ class Renderer extends EventTarget {
   /** The ambient light color for the renderer. */
   private ambientLightColor: Vec3;
   /** A global store for all textures. */
-  private textureStore: Map<TextureReference, GPUTexture> = new Map();
+  private textureStore: WeakMap<TextureReference, GPUTexture> = new WeakMap();
   /** The resize observer for the canvas. */
   private resizeObserver: ResizeObserver | null = null;
   /** A cache of rendering data for picking. */
@@ -257,6 +273,69 @@ class Renderer extends EventTarget {
     window.requestAnimationFrame(this.update.bind(this));
   }
 
+  // Reference: https://ktstephano.github.io/rendering/stratusgfx/aabbs
+  private isAABBInFrustum(
+    { modelMatrix, obj }: ObjectBufferItem,
+    viewProjectionMatrix: Mat4,
+  ): boolean {
+    // NOTE: We don't use the exact test from the reference because we want a slighty faster radius test that is more conservative (i.e. it will cull less objects, but it will be faster).
+    const { min, max } = obj.getBoundingBox();
+    // Converts the bounding box from world space to clip space
+    const modelViewProjectionMatrix = mult(viewProjectionMatrix, modelMatrix);
+
+    // Compute the center and extents of the bounding box in world space
+    const centerX = (min.x + max.x) * 0.5;
+    const centerY = (min.y + max.y) * 0.5;
+    const centerZ = (min.z + max.z) * 0.5;
+    const extentX = (max.x - min.x) * 0.5;
+    const extentY = (max.y - min.y) * 0.5;
+    const extentZ = (max.z - min.z) * 0.5;
+
+    // Check if the bounding box is outside the camera's frustum by testing against the clip-space planes
+    for (const [planeX, planeY, planeZ, planeW] of CLIP_PLANES) {
+      // Transform the plane from clip space to world space using the model-view-projection matrix
+      const localPlaneX =
+        planeX * modelViewProjectionMatrix[0][0] +
+        planeY * modelViewProjectionMatrix[0][1] +
+        planeZ * modelViewProjectionMatrix[0][2] +
+        planeW * modelViewProjectionMatrix[0][3];
+      const localPlaneY =
+        planeX * modelViewProjectionMatrix[1][0] +
+        planeY * modelViewProjectionMatrix[1][1] +
+        planeZ * modelViewProjectionMatrix[1][2] +
+        planeW * modelViewProjectionMatrix[1][3];
+      const localPlaneZ =
+        planeX * modelViewProjectionMatrix[2][0] +
+        planeY * modelViewProjectionMatrix[2][1] +
+        planeZ * modelViewProjectionMatrix[2][2] +
+        planeW * modelViewProjectionMatrix[2][3];
+      const localPlaneW =
+        planeX * modelViewProjectionMatrix[3][0] +
+        planeY * modelViewProjectionMatrix[3][1] +
+        planeZ * modelViewProjectionMatrix[3][2] +
+        planeW * modelViewProjectionMatrix[3][3];
+
+      // Compute the distance from the center of the bounding box to the plane and the projected radius of the bounding box onto the plane normal
+      const centerDistance =
+        localPlaneX * centerX +
+        localPlaneY * centerY +
+        localPlaneZ * centerZ +
+        localPlaneW;
+
+      // Compute the projected radius of the bounding box onto the plane normal using the extents of the bounding box
+      const projectedRadius =
+        Math.abs(localPlaneX) * extentX +
+        Math.abs(localPlaneY) * extentY +
+        Math.abs(localPlaneZ) * extentZ;
+
+      // If the center distance plus the projected radius is less than zero, the bounding box is outside the frustum and we can cull it
+      if (centerDistance + projectedRadius < 0) return false;
+    }
+
+    // If we reach this point, the bounding box is inside the frustum and we should render it
+    return true;
+  }
+
   /** Internal Rendering Helper to convert the scene into a render queue. */
   private collectRenderQueue(
     scene: GameObject,
@@ -268,12 +347,7 @@ class Renderer extends EventTarget {
     let cameraPosition: Vec3 = camera.position;
     let cameraWorldMatrix: Mat4 = camera.getModelMatrix();
     const lightBuffer: [Light, Vec3, Vec3][] = [];
-    const objectBuffer: {
-      id: number;
-      pickId: number;
-      obj: RenderableGameObject;
-      worldMatrix: Mat4;
-    }[] = [];
+    const objectBuffer: ObjectBufferItem[] = [];
     const pickBuffer: Map<number, GameObject> = new Map();
 
     const workQueue: {
@@ -347,6 +421,8 @@ class Renderer extends EventTarget {
           pickId: renderPickId,
           obj,
           worldMatrix,
+          modelMatrix: childWorldMatrix,
+          distanceSquared: 0, // Will be computed later
         });
       }
 
@@ -366,15 +442,37 @@ class Renderer extends EventTarget {
     const projectionMatrix: Mat4 = camera.getProjectionMatrix();
     const viewProjectionMatrix: Mat4 = mult(projectionMatrix, viewMatrix);
 
-    // TODO: Sort the render queue based on depth from the camera (for transparency and performance)
-    // TODO: Cull objects that are outside the camera's frustum (for performance)
+    // Cull Objects that are outside the camera's frustum (for performance)
+    const sortedObjects = objectBuffer.filter((item) =>
+      this.isAABBInFrustum(item, viewProjectionMatrix),
+    );
+
+    // Compute the distance from the camera for each object in the render queue and sort them by distance (for transparency rendering)
+    for (const item of sortedObjects) {
+      const x = item.modelMatrix[3][0] - cameraPosition.x;
+      const y = item.modelMatrix[3][1] - cameraPosition.y;
+      const z = item.modelMatrix[3][2] - cameraPosition.z;
+      item.distanceSquared = x * x + y * y + z * z;
+      // NOTE: We could consider only rendering objects within a certain distance from the camera, but for now we will render all objects in the frustum.
+    }
+
+    // Sort the objects by distance from the camera, with transparent objects rendered last
+    sortedObjects.sort((a, b) => {
+      const aTransparent = a.obj.material.AlphaMode === "BLEND";
+      const bTransparent = b.obj.material.AlphaMode === "BLEND";
+
+      if (aTransparent !== bTransparent) return aTransparent ? 1 : -1;
+      return aTransparent
+        ? b.distanceSquared - a.distanceSquared
+        : a.distanceSquared - b.distanceSquared;
+    });
 
     // Return our collected data for rendering
     return {
       cameraPosition,
       viewProjectionMatrix,
       lightBuffer,
-      objectBuffer,
+      objectBuffer: sortedObjects,
       pickBuffer,
     };
   }
@@ -420,13 +518,14 @@ class Renderer extends EventTarget {
     });
 
     // Render the objects in the render queue
-    for (const { obj, worldMatrix } of objectBuffer) {
+    for (const { obj, worldMatrix, modelMatrix } of objectBuffer) {
       obj.render({
         webgpu: context,
         pass,
         viewProjectionMatrix,
         cameraPosition,
         worldMatrix,
+        modelMatrix,
         sceneAmbient: this.ambientLightColor,
         lights: lightBuffer,
         textureStore: this.textureStore,
@@ -475,7 +574,8 @@ class Renderer extends EventTarget {
 
     // Render the objects in the render queue
     for (let i = 0; i < snapshot.objectBuffer.length; i++) {
-      const { id, pickId, obj, worldMatrix } = snapshot.objectBuffer[i];
+      const { pickId, obj, worldMatrix, modelMatrix } =
+        snapshot.objectBuffer[i];
       obj.pickingPass(
         {
           webgpu: context,
@@ -483,6 +583,7 @@ class Renderer extends EventTarget {
           viewProjectionMatrix,
           cameraPosition,
           worldMatrix,
+          modelMatrix,
           sceneAmbient: this.ambientLightColor,
           lights: [],
           textureStore: this.textureStore,

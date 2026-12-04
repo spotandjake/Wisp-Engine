@@ -25,14 +25,14 @@ export interface DefaultShaderAbiInput {
 let dataCache:
   | {
       // Cache invalidation
-      device: GPUDevice;
+      device: WeakRef<GPUDevice>;
       // Our structured views
       modelStructView: StructView<DefaultShaderAbiInput>;
     }
   | undefined = undefined;
 const getCachedData = (device: GPUDevice, defs: ShaderDataDefinitions) => {
   // Reset the cache if the device has changed
-  if (dataCache !== undefined && dataCache.device !== device)
+  if (dataCache !== undefined && dataCache.device.deref() !== device)
     dataCache = undefined;
   // If we have a cache, return it
   if (dataCache !== undefined) return dataCache;
@@ -45,7 +45,7 @@ const getCachedData = (device: GPUDevice, defs: ShaderDataDefinitions) => {
   // Store the data in the cache for future use
   dataCache = {
     // Cache invalidation
-    device,
+    device: new WeakRef(device),
     // Our structured views
     modelStructView,
   };

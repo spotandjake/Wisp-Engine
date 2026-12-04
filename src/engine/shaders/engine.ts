@@ -69,7 +69,7 @@ type GpuLightBufferData = {
 /** The input for the engine shader ABI. */
 export interface EngineShaderAbiInput {
   /** The textures to use for the engine shader. */
-  textureStore: Map<TextureReference, GPUTexture>;
+  textureStore: WeakMap<TextureReference, GPUTexture>;
   /** The lights in the scene. */
   lights: [Light, Vec3, Vec3][];
   /** The material to use for the engine shader. */
