@@ -56,6 +56,15 @@ export class RendererUpdateEvent extends Event {
     this.timeStamp = timeStamp;
   }
 }
+/** A custom event for engine test points. */
+export class RendererTestEvent extends Event {
+  /** `true` if this is the start of the test, `false` if it's the end. */
+  public readonly isStart: boolean;
+  constructor(isStart: boolean) {
+    super("engineTest");
+    this.isStart = isStart;
+  }
+}
 
 export type TextureReference = Symbol;
 
@@ -225,6 +234,8 @@ class Renderer extends EventTarget {
 
   /** The main update loop for the renderer. */
   private update(timeStamp: number): void {
+    // Emit the event for the start of the frame
+    this.dispatchEvent(new RendererTestEvent(true));
     // Compute the delta time since the last update
     const deltaTime =
       this.lastTimeStamp === 0 ? 0 : (timeStamp - this.lastTimeStamp) / 1000;
@@ -233,6 +244,8 @@ class Renderer extends EventTarget {
     this.dispatchEvent(new RendererUpdateEvent(deltaTime, timeStamp));
     // Render the world
     if (this.scene !== null) this.render(this.scene);
+    // Emit a test event to signal the end of the update
+    this.dispatchEvent(new RendererTestEvent(false));
     // Request the next frame to be rendered.
     window.requestAnimationFrame(this.update.bind(this));
   }
@@ -308,6 +321,8 @@ class Renderer extends EventTarget {
     const viewMatrix: Mat4 = inverse(cameraWorldMatrix);
     const projectionMatrix: Mat4 = camera.getProjectionMatrix();
     const viewProjectionMatrix: Mat4 = mult(projectionMatrix, viewMatrix);
+
+    // TODO: Sort the render queue based on depth from the camera
 
     // Return our collected data for rendering
     return {

@@ -1,8 +1,10 @@
 // This file contains the default shader ABI, which is used to interface with the engine shader. It provides a way to set up the necessary data and resources for rendering objects in the scene, we keep it next to the shader code so that we can keep it in sync with the shader code.
 import type { Mat4, Vec3, Vec4 } from "mv-redux";
-import type { StructuredView } from "webgpu-utils";
+import type { ShaderDataDefinitions } from "webgpu-utils";
 import type { TextureReference } from "../renderer";
 import type { StandardShaderAbiInput, StructView } from "./generic";
+import { getViewSize, getBuff } from "./generic";
+
 import type Light from "../primitives/light";
 import type Material from "../prototypes/material";
 
@@ -79,6 +81,87 @@ export interface EngineShaderAbiInput {
   /** Weather or not the object has a tangent attribute. */
   hasTangent: boolean;
 }
+
+// Lazily cache these on first use
+let dataCache:
+  | {
+      // Cache invalidation
+      device: GPUDevice;
+      // Our structured views
+      rendererStructView: StructView<RendererData>;
+      lightStructView: StructView<GpuLightBufferData>;
+      materialStructView: StructView<GpuMaterial>;
+      // Our samplers
+      baseGpuSampler: GPUSampler;
+      normalGpuSampler: GPUSampler;
+      // Fallback texture
+      fallbackTexture: GPUTexture;
+    }
+  | undefined = undefined;
+const getCachedData = (device: GPUDevice, defs: ShaderDataDefinitions) => {
+  // Reset the cache if the device has changed
+  if (dataCache !== undefined && dataCache.device !== device)
+    dataCache = undefined;
+  // If we have a cache, return it
+  if (dataCache !== undefined) return dataCache;
+
+  // Create our structured views
+  const rendererStructView = makeStructuredView(
+    defs.uniforms.renderer,
+  ) as StructView<RendererData>;
+  const lightStructView = makeStructuredView(
+    defs.storages.lightBuffer,
+  ) as StructView<GpuLightBufferData>;
+  const materialStructView = makeStructuredView(
+    defs.uniforms.material,
+  ) as StructView<GpuMaterial>;
+
+  // Create our samplers
+  const baseGpuSampler = device.createSampler({
+    magFilter: "linear",
+    minFilter: "linear",
+    mipmapFilter: "linear",
+    addressModeU: "repeat",
+    addressModeV: "repeat",
+  });
+  const normalGpuSampler = device.createSampler({
+    magFilter: "linear",
+    minFilter: "linear",
+    mipmapFilter: "linear",
+    addressModeU: "repeat",
+    addressModeV: "repeat",
+  });
+
+  // Create a fallback 1 by 1 texture
+  const fallbackTexture = device.createTexture({
+    size: {
+      width: 1,
+      height: 1,
+    },
+    format: "rgba8unorm",
+    usage:
+      GPUTextureUsage.TEXTURE_BINDING |
+      GPUTextureUsage.COPY_DST |
+      GPUTextureUsage.RENDER_ATTACHMENT,
+  });
+
+  // Store the data in the cache for future use
+  dataCache = {
+    // Cache invalidation
+    device,
+    // Our structured views
+    rendererStructView,
+    lightStructView,
+    materialStructView,
+    // Our samplers
+    baseGpuSampler,
+    normalGpuSampler,
+    // Fallback texture
+    fallbackTexture,
+  };
+  return dataCache;
+};
+
 /** The interface for the engine shader ABI. */
 export default (
   { device, defs, layouts, pass }: StandardShaderAbiInput,
@@ -91,7 +174,6 @@ export default (
     hasTangent,
   }: EngineShaderAbiInput,
 ) => {
-  // TODO: Consider more caching in here
   // Get the textures for the material (if they exist) from the texture store
   const baseTexture =
     material.Texture !== undefined
@@ -108,19 +190,20 @@ export default (
     throw new Error("Material normal texture not found in texture store.");
   }
 
-  // Create our structured views
-  const rendererStructView = makeStructuredView(
-    defs.uniforms.renderer,
-  ) as StructView<RendererData>;
-  const lightStructView = makeStructuredView(
-    defs.storages.lightBuffer,
-  ) as StructView<GpuLightBufferData>;
-  const materialStructView = makeStructuredView(
-    defs.uniforms.material,
-  ) as StructView<GpuMaterial>;
+  // Get data from our cache
+  const {
+    // Structured views
+    rendererStructView,
+    lightStructView,
+    materialStructView,
+    // Samplers
+    baseGpuSampler,
+    normalGpuSampler,
+    // Fallback texture
+    fallbackTexture,
+  } = getCachedData(device, defs);
 
   // Create our buffers
-  const getViewSize = (view: StructuredView) => view.arrayBuffer.byteLength;
   const defaultUsage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
   const rendererStructBuffer = device.createBuffer({
     size: getViewSize(rendererStructView),
@@ -139,40 +222,13 @@ export default (
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   });
 
-  // Create a fallback 1 by 1 texture
-  const fallbackTexture = device.createTexture({
-    size: {
-      width: 1,
-      height: 1,
-    },
-    format: "rgba8unorm",
-    usage:
-      GPUTextureUsage.TEXTURE_BINDING |
-      GPUTextureUsage.COPY_DST |
-      GPUTextureUsage.RENDER_ATTACHMENT,
-  });
-
-  // Create our texture and sampler for the material base texture
+  // Create our texture for the material base texture
   const baseGpuTexture: GPUTexture =
     baseTexture !== undefined ? baseTexture : fallbackTexture;
-  const baseGpuSampler = device.createSampler({
-    magFilter: "linear",
-    minFilter: "linear",
-    mipmapFilter: "linear",
-    addressModeU: "repeat",
-    addressModeV: "repeat",
-  });
 
-  // Create our texture and sampler for the material normal texture
+  // Create our texture for the material normal texture
   const normalGpuTexture: GPUTexture =
     normalTexture !== undefined ? normalTexture : fallbackTexture;
-  const normalGpuSampler = device.createSampler({
-    magFilter: "linear",
-    minFilter: "linear",
-    mipmapFilter: "linear",
-    addressModeU: "repeat",
-    addressModeV: "repeat",
-  });
 
   // Construct the actual bind group
   const bindings = [
@@ -194,7 +250,6 @@ export default (
     ],
   });
 
-  const getBuff = (view: StructuredView) => view.arrayBuffer;
   // Set the renderer data in the structured view and write it to the GPU buffer
   rendererStructView.set({
     sceneAmbient: renderer.sceneAmbient,

@@ -1,7 +1,8 @@
 // This file contains the default shader ABI, which is used to interface with the default shader. It provides a way to set up the necessary data and resources for rendering objects in the scene, we keep it next to the shader code so that we can keep it in sync with the shader code.
 import type { Mat4, Mat3 } from "mv-redux";
-import type { StructuredView } from "webgpu-utils";
+import type { ShaderDataDefinitions } from "webgpu-utils";
 import type { StandardShaderAbiInput, StructView } from "./generic";
+import { getViewSize, getBuff } from "./generic";
 
 import { makeStructuredView } from "webgpu-utils";
 
@@ -19,18 +20,47 @@ export interface DefaultShaderAbiInput {
   /** Whether the model is highlighted. */
   isHighlighted: number;
 }
-/** The interface for the engine shader ABI. */
-export default (
-  { device, defs, layouts, pass }: StandardShaderAbiInput,
-  { modelMatrix, normalMatrix, isHighlighted }: DefaultShaderAbiInput,
-) => {
+
+// Lazily cache these on first use
+let dataCache:
+  | {
+      // Cache invalidation
+      device: GPUDevice;
+      // Our structured views
+      modelStructView: StructView<DefaultShaderAbiInput>;
+    }
+  | undefined = undefined;
+const getCachedData = (device: GPUDevice, defs: ShaderDataDefinitions) => {
+  // Reset the cache if the device has changed
+  if (dataCache !== undefined && dataCache.device !== device)
+    dataCache = undefined;
+  // If we have a cache, return it
+  if (dataCache !== undefined) return dataCache;
+
   // Create our structured views
   const modelStructView = makeStructuredView(
     defs.uniforms.model,
   ) as StructView<DefaultShaderAbiInput>;
 
-  // Create our buffers
-  const getViewSize = (view: StructuredView) => view.arrayBuffer.byteLength;
+  // Store the data in the cache for future use
+  dataCache = {
+    // Cache invalidation
+    device,
+    // Our structured views
+    modelStructView,
+  };
+  return dataCache;
+};
+
+/** The interface for the engine shader ABI. */
+export default (
+  { device, defs, layouts, pass }: StandardShaderAbiInput,
+  { modelMatrix, normalMatrix, isHighlighted }: DefaultShaderAbiInput,
+) => {
+  // Get our cached data
+  const { modelStructView } = getCachedData(device, defs);
+
+  // Create our GPU buffers
   const defaultUsage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
   const modelStructBuffer = device.createBuffer({
     size: getViewSize(modelStructView),
@@ -47,7 +77,6 @@ export default (
     ],
   });
 
-  const getBuff = (view: StructuredView) => view.arrayBuffer;
   // Set the renderer data in the structured view and write it to the GPU buffer
   modelStructView.set({
     modelMatrix: modelMatrix,

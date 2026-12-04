@@ -5,7 +5,7 @@ import type {
   ShaderDataDefinitions,
   BuffersAndAttributes,
 } from "webgpu-utils";
-import type { PassRendererContext } from "../renderer";
+import type { PassRendererContext, RendererContext } from "../renderer";
 import type { Geometry } from "../geometry";
 import Material from "./material";
 
@@ -111,7 +111,8 @@ type PipelineCache = {
 /** A game object that can be rendered. */
 class RenderableGameObject extends GameObject {
   public material: Material;
-  private renderPipelineCache?: PipelineCache = undefined;
+  private normalRenderPipelineCache?: PipelineCache = undefined;
+  private transparentRenderPipelineCache?: PipelineCache = undefined;
   private pickingPipelineCache?: PipelineCache = undefined;
   /** Weather or not this element should be highlighted */
   public isHighlighted: boolean = false;
@@ -162,6 +163,131 @@ class RenderableGameObject extends GameObject {
     }
   }
 
+  // Caches
+  private buildRenderPipelineCache(
+    transparent: boolean,
+    shaderCache: ShaderCache,
+    webgpu: RendererContext,
+    attributes: BuffersAndAttributes,
+  ): PipelineCache {
+    // Otherwise, we need to create a new cache
+    const fragmentDesc: GPUFragmentState = {
+      module: shaderCache.shaderModule,
+      // The entry point for the fragment shader in the shader code.
+      entryPoint: "fragment_main",
+      targets: [
+        {
+          format: webgpu.format,
+          blend: transparent
+            ? {
+                color: {
+                  srcFactor: "src-alpha",
+                  dstFactor: "one-minus-src-alpha",
+                  operation: "add",
+                },
+                alpha: {
+                  srcFactor: "one",
+                  dstFactor: "one-minus-src-alpha",
+                  operation: "add",
+                },
+              }
+            : undefined,
+        } as const,
+      ],
+    };
+    // Construct our pipeline
+    const pipelineDesc = {
+      vertex: {
+        module: shaderCache.shaderModule,
+        // The entry point for the vertex shader in the shader code.
+        entryPoint: "vertex_main",
+        // The parameters of the vertex shader, including the vertex buffer layouts.
+        buffers: attributes.bufferLayouts,
+      },
+      fragment: fragmentDesc,
+    };
+    // Create the bind group layouts and pipeline layout
+    const descriptors = makeBindGroupLayoutDescriptors(
+      shaderCache.defs,
+      pipelineDesc,
+    );
+    const groupLayouts = descriptors.map((desc) =>
+      webgpu.device.createBindGroupLayout(desc),
+    );
+    const pipelineLayout = webgpu.device.createPipelineLayout({
+      bindGroupLayouts: groupLayouts,
+    });
+    // Create the render pipeline
+    const pipeline = webgpu.device.createRenderPipeline({
+      layout: pipelineLayout,
+      ...pipelineDesc,
+      depthStencil: {
+        format: "depth24plus",
+        depthWriteEnabled: !transparent,
+        depthCompare: "less",
+      },
+      primitive: {
+        topology: "triangle-list",
+        frontFace: "ccw",
+        cullMode: "back",
+      },
+    });
+
+    return { device: webgpu.device, pipeline, groupLayouts };
+  }
+  private getNormalRenderPipelineCache(
+    shaderCache: ShaderCache,
+    webgpu: RendererContext,
+    attributes: BuffersAndAttributes,
+  ): PipelineCache {
+    // Check if the render pipeline cache is valid for the current device, if not reset it
+    if (
+      this.normalRenderPipelineCache !== undefined &&
+      this.normalRenderPipelineCache.device !== webgpu.device
+    )
+      this.normalRenderPipelineCache = undefined;
+
+    // If we have a valid cache, return it
+    if (this.normalRenderPipelineCache !== undefined)
+      return this.normalRenderPipelineCache;
+
+    // Otherwise, we need to create a new cache
+    this.normalRenderPipelineCache = this.buildRenderPipelineCache(
+      false,
+      shaderCache,
+      webgpu,
+      attributes,
+    );
+
+    return this.normalRenderPipelineCache;
+  }
+  private getTransparentRenderPipelineCache(
+    shaderCache: ShaderCache,
+    webgpu: RendererContext,
+    attributes: BuffersAndAttributes,
+  ): PipelineCache {
+    // Check if the render pipeline cache is valid for the current device, if not reset it
+    if (
+      this.transparentRenderPipelineCache !== undefined &&
+      this.transparentRenderPipelineCache.device !== webgpu.device
+    )
+      this.transparentRenderPipelineCache = undefined;
+
+    // If we have a valid cache, return it
+    if (this.transparentRenderPipelineCache !== undefined)
+      return this.transparentRenderPipelineCache;
+
+    // Otherwise, we need to create a new cache, but only if the material is transparent
+    this.transparentRenderPipelineCache = this.buildRenderPipelineCache(
+      true,
+      shaderCache,
+      webgpu,
+      attributes,
+    );
+
+    return this.transparentRenderPipelineCache;
+  }
+
   // Passes
 
   /**
@@ -193,65 +319,23 @@ class RenderableGameObject extends GameObject {
       vertexCount,
     );
 
-    // Check if the render pipeline cache is valid for the current device, if not reset it
-    if (
-      this.renderPipelineCache !== undefined &&
-      this.renderPipelineCache.device !== webgpu.device
-    )
-      this.renderPipelineCache = undefined;
-
     // Check if we have a cached render pipeline
-    if (this.renderPipelineCache === undefined) {
-      // Construct our pipeline
-      const pipelineDesc = {
-        vertex: {
-          module: shaderCache.shaderModule,
-          // The entry point for the vertex shader in the shader code.
-          entryPoint: "vertex_main",
-          // The parameters of the vertex shader, including the vertex buffer layouts.
-          buffers: attributes.bufferLayouts,
-        },
-        fragment: {
-          module: shaderCache.shaderModule,
-          // The entry point for the fragment shader in the shader code.
-          entryPoint: "fragment_main",
-          targets: [{ format: webgpu.format }],
-        },
-      };
-      // Create the bind group layouts and pipeline layout
-      const descriptors = makeBindGroupLayoutDescriptors(
-        shaderCache.defs,
-        pipelineDesc,
+    let pipelineCache: PipelineCache | undefined = undefined;
+    if (this.material.AlphaMode === "BLEND") {
+      // We need different caches for transparent objects
+      pipelineCache = this.getTransparentRenderPipelineCache(
+        shaderCache,
+        webgpu,
+        attributes,
       );
-      const groupLayouts = descriptors.map((desc) =>
-        webgpu.device.createBindGroupLayout(desc),
+    } else {
+      pipelineCache = this.getNormalRenderPipelineCache(
+        shaderCache,
+        webgpu,
+        attributes,
       );
-      const pipelineLayout = webgpu.device.createPipelineLayout({
-        bindGroupLayouts: groupLayouts,
-      });
-      // Create the render pipeline
-      const pipeline = webgpu.device.createRenderPipeline({
-        layout: pipelineLayout,
-        ...pipelineDesc,
-        depthStencil: {
-          format: "depth24plus",
-          depthWriteEnabled: true,
-          depthCompare: "less",
-        },
-        primitive: {
-          topology: "triangle-list",
-          frontFace: "ccw",
-          cullMode: "none",
-        },
-      });
-
-      this.renderPipelineCache = {
-        device: webgpu.device,
-        pipeline,
-        groupLayouts,
-      };
     }
-    const { pipeline, groupLayouts } = this.renderPipelineCache;
+    const { pipeline, groupLayouts } = pipelineCache;
 
     // Record the draw commands.
     pass.setPipeline(pipeline);

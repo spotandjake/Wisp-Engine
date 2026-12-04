@@ -1,4 +1,5 @@
 import { vec3, vec4, radians, mult } from "mv-redux";
+import Stats from "stats.js";
 import { WebGpuUnavailableError } from "./engine/internal/errors";
 import {
   // Item Movement Elements
@@ -8,7 +9,10 @@ import {
   toggleItemSliders,
 } from "./menu";
 // Engine
-import Renderer, { RendererUpdateEvent } from "./engine/renderer";
+import Renderer, {
+  RendererUpdateEvent,
+  RendererTestEvent,
+} from "./engine/renderer";
 import Controller from "./engine/controller";
 import GameObject from "./engine/prototypes/gameObject";
 import Material from "./engine/prototypes/material";
@@ -28,6 +32,11 @@ import Player from "./objects/player";
 
 // Get our dom items
 const canvas = document.getElementById("screen") as HTMLCanvasElement;
+
+// Create our stats display
+const stats = new Stats();
+stats.showPanel(0); // 0: fps, 1: ms, 2: mb, 3+: custom
+document.body.appendChild(stats.dom);
 
 // Setup our renderer
 let renderer: Renderer;
@@ -63,9 +72,9 @@ const invalid_pickable = new Audio("./sounds/error.mp3");
 // Initiate our GLTF loader
 const loadGLTF = getGLTFLoader(renderer);
 const House = await loadGLTF("./models/house/scene.gltf");
-const SimpleHouse = await loadGLTF("./models/simple_house/scene.gltf");
 const Bed = await loadGLTF("./models/bed/scene.gltf");
 const LightBulb = await loadGLTF("./models/light/scene.gltf");
+const Car = await loadGLTF("./models/tesla_2018_model_3/scene.gltf");
 
 // Create some behaviors
 const controller = new Controller(window);
@@ -116,25 +125,19 @@ world.addChild(ground);
 // Setup our house and bed
 const house = new House(vec3(0, 1, 0), vec3(0, 0, 0), vec3(0.03, 0.03, 0.03));
 world.addChild(house);
-const bed = new Bed(
-  vec3(6, 1.5, 20),
-  vec3(-Math.PI / 2, (Math.PI / 2) * 2, 0),
-  vec3(4),
-);
+const bed = new Bed(vec3(6, 1.5, 20), vec3(0, (Math.PI / 2) * 2, 0), vec3(4));
 world.addChild(bed);
 
-const simpleHouse = new SimpleHouse(
-  vec3(-150, 0, 150),
-  vec3(radians(-90), 0, 0),
-  vec3(0.0025),
-);
-world.addChild(simpleHouse);
+// Add our car
+const car = new Car(vec3(40, 3.5, 0), vec3(0, 0, 0), vec3(0.05));
+world.addChild(car);
 
+// Add the sun
 const sun = new Light(
   vec3(0, 10, 0),
   vec3(radians(-45), radians(45), 0),
   LightType.Directional,
-  0.05,
+  0.1,
   1000.0,
   vec4(1, 1, 1, 1),
 );
@@ -160,7 +163,7 @@ for (const config of lightConfigs) {
   // Create a light bulb to visualize the light
   const lightBulb = new LightBulb(
     vec3(0, 0, 0),
-    vec3(radians(-90), 0, 0),
+    vec3(0, 0, 0),
     vec3(10, 10, 10),
   );
   if (lightBulb.children[0] instanceof RenderableGameObject) {
@@ -270,4 +273,13 @@ renderer.addEventListener("engineUpdate", (event: Event) => {
   const { deltaTime, timeStamp } = event;
   // Update the world
   world.update(deltaTime);
+});
+
+renderer.addEventListener("engineTest", (event: Event) => {
+  if (!(event instanceof RendererTestEvent)) return;
+  if (event.isStart) {
+    stats.begin();
+  } else {
+    stats.end();
+  }
 });
