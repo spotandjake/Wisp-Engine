@@ -157,7 +157,7 @@ const convertGltfGeometryToEngineGeometry = (
 
 export default (renderer: Renderer) => {
   // Create our GLTF loader
-  const io = new WebIO({ credentials: "include" });
+  const io = new WebIO({ credentials: "omit" });
 
   return async (gltfPath: string, baseColor?: Vec4) => {
     // Load the gltf
